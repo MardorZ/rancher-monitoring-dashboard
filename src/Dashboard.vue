@@ -5,6 +5,8 @@ import { fleetUsage, formatRate, usage } from './metrics.mjs';
 import { alertUrl } from './discovery.mjs';
 import { support } from './lifecycle.mjs';
 import { useKiosk } from './kiosk.mjs';
+import InstallWizard from './InstallWizard.vue';
+import { delay } from './installer.mjs';
 
 const paths = {
   standard:'M5 12l5 5L20 6',
@@ -46,6 +48,32 @@ const Spark = ({ data }) => {
 };
 
 const client = createClient();
+const target = ref(null), wizard = ref(null), minimized = ref(false);
+function startInstall(row) {
+  if (target.value || row.state !== 'absent' || kiosk.value) return;
+  hideTip();
+  target.value = { id:row.id, name:row.name, gitVersion:row.gitVersion };
+}
+function closeInstall() {
+  target.value = null;
+  minimized.value = false;
+}
+async function detect(cluster, plan, signal) {
+  const until = Date.now() + 180000;
+  let reporting = false;
+  do {
+    const row = await client.read(cluster,{ signal, hours:hours.value, force:true });
+    signal.throwIfAborted();
+    const index = rows.value.findIndex(r=>r.id === cluster.id);
+    if (index < 0) return false;
+    rows.value[index] = row;
+    reporting = row.state === 'live' && row.backend.ns === plan.namespace;
+    // The first scrape can report memory before there are enough samples for a CPU rate.
+    if (reporting && row.metrics.cpu != null && row.metrics.ram != null && row.metrics.nodes != null) return true;
+    await delay(8000,signal);
+  } while (Date.now() < until);
+  return reporting;
+}
 const rows = ref([]), loading = ref(false), last = ref(null), problem = ref('');
 const interval = ref(300), hours = ref(1), filter = ref('all'), search = ref('');
 const sortKey = ref('default'), ascending = ref(true), open = ref('');
@@ -215,6 +243,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section ref="board" class="md-board" :class="{ 'md-kiosk':kiosk }" lang="en" aria-label="Monitoring Dashboard" @keydown.esc="hideTip">
+    <InstallWizard v-if="target" ref="wizard" :cluster="target" :detect="detect" @close="closeInstall" @minimize="minimized = true"/>
     <div v-if="tip" class="md-tip" role="tooltip" :style="tip.style"><strong v-if="tip.title">{{ tip.title }}</strong>{{ tip.text }}</div>
     <div class="md-head">
       <div class="md-actions">
@@ -223,6 +252,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="md-actions">
         <span class="md-stamp" aria-live="polite">{{ loading ? 'Loading data…' : last ? 'Updated ' + time(last) : '' }}</span>
+        <button v-if="minimized && !kiosk" class="md-install" @click="wizard.show(); minimized = false">Install status · {{ target.name }}</button>
         <div v-if="kiosk && pageCount > 1" class="md-pager">
           <button aria-label="Previous page" @click="move(-1)"><Icon class="md-prev" name="chevron"/></button>
           <span>{{ page + 1 }} / {{ pageCount }}</span>
@@ -288,6 +318,7 @@ onBeforeUnmount(() => {
                     <i></i>{{ r.backend.label }} <b v-if="r.partial" title="Partial response">!</b>
                   </button>
                   <span v-else class="md-muted" :class="{'md-fail':r.state === 'error'}" :title="r.error">{{ r.error || statuses[r.state] }}</span>
+                  <button v-if="r.state === 'absent' && !kiosk && !target" class="md-install" :aria-label="'Install monitoring on ' + r.name" @click="startInstall(r)">(Install)</button>
                 </td>
                 <td v-for="k in ['cpu','ram']" :key="k">
                   <button v-if="r.metrics[k] != null" class="md-load" :class="['md-' + k, { 'md-hot':r.metrics[k] >= 90 }]"

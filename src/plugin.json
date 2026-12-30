@@ -1,6 +1,6 @@
 {
   "name": "monitoring-dashboard",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Monitor all your clusters with Prometheus and VictoriaMetrics.",
   "rancher": {
     "annotations": {

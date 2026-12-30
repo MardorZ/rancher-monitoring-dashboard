@@ -28,10 +28,12 @@ const chart = 'dist/chart';
 rmSync('dist', { recursive:true, force:true });
 for (const dir of [plugin + '/plugin', root + '/plugin/' + name, chart]) mkdirSync(dir, {recursive:true});
 const css = await transform(read('src/dashboard.css'), {loader:'css', minify:true});
-const banner = '(function(){const style=document.createElement("style");style.setAttribute("data-extension",' +
+const notices = ['yaml','semver'].map(pkg => '/*! '+pkg+'\n'+read('node_modules/'+pkg+'/LICENSE')+'*/\n').join('');
+const banner = notices + '(function(){const style=document.createElement("style");style.setAttribute("data-extension",' +
   JSON.stringify(name) + ');style.textContent=' + JSON.stringify(css.code) + ';document.head.appendChild(style);';
 await build({
   entryPoints:['src/index.mjs'], bundle:true, minify:true, format:'iife', target:'es2021',
+  define:{'process.env.NODE_ENV':'"production"','process.env.NODE_DEBUG':'undefined'},
   globalName:'rancherPlugin', outfile:plugin + '/plugin/' + id + '.umd.min.js',
   banner:{js:banner}, footer:{js:'window['+JSON.stringify(id)+']=rancherPlugin;})();'},
   plugins:[{name:'rancher-vue',setup(b) {

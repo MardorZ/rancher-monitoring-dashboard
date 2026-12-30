@@ -6,6 +6,10 @@ The extension runs with the signed-in Rancher user's access. Review extensions a
 
 The browser needs the list of accessible clusters, permission to list services and permission to read the relevant service proxies. No service account or monitoring token is configured by the chart. The static server never queries the Kubernetes API.
 
+Opening the optional installation wizard also reads the target cluster's version, repositories, Helm apps, StorageClasses, namespaces, deployments and custom resource definitions. The wizard submits Kubernetes SelfSubjectAccessReviews for key permissions. Admission policies and chart-specific requirements can still block a deployment. The extension grants no additional roles to the user.
+
+Adding a repository creates a ClusterRepo after explicit confirmation. Confirming an install can create a namespace and submit a Rancher Helm operation. Both actions use the current user's session through same-origin Rancher endpoints. The monitoring charts can install privileged workloads, cluster-wide permissions, CRDs and persistent volumes. Review the target, repository, version and values carefully. Use trusted charts and values only. Keep credentials out of the editor and reference existing Secrets where supported. Values may be retained in Helm releases and operation records.
+
 Pull requests run tests on synthetic data without deployment credentials. The upstream publishing workflow uses two separate GitHub Actions secrets on `main`.
 
 - `DOCKERHUB_TOKEN` grants read and write access for image publication.

@@ -214,3 +214,70 @@
   .md-kiosk .md-spark { width:3.5vw }
   .md-kiosk .md-totals { margin:.85em 0; padding:.7em 0 }
 }
+
+/* Installation is deliberately separate from the dashboard's polling loop. */
+.md-board .md-install { font-size:13px; font-weight:550; color:var(--md-link); margin-left:5px }
+.md-board .md-install:hover { text-decoration:underline }
+.md-board .md-wizard {
+  position:fixed; inset:0; width:min(600px,calc(100vw - 28px)); max-width:none;
+  max-height:calc(100dvh - 40px); margin:auto; padding:0; border:1px solid var(--md-edge); border-radius:11px;
+  color:var(--md-text); background:var(--md-bg); box-shadow:0 20px 70px #00153240;
+  font:inherit; line-height:1.55; overflow:hidden; overflow-wrap:anywhere; --pad:26px
+}
+.md-wizard[open] { display:flex; flex-direction:column }
+.md-wizard::backdrop { background:#091b355e }
+.md-wizard :is(header,footer) { display:flex; align-items:center; gap:12px; padding:18px var(--pad); flex:none }
+.md-wizard header { justify-content:space-between }
+.md-wizard h2 { font-size:21px; letter-spacing:-.3px; margin:0; font-weight:600; color:inherit }
+.md-wizard .md-target { color:var(--md-link); font-weight:600; font-size:13px }
+.md-wizard .md-target span,.md-wizard small,.md-wizard .md-context { color:var(--md-sub); font-weight:400; font-size:13px }
+.md-wizard .md-dismiss { font-size:24px; width:30px; align-self:flex-start; color:var(--md-sub) }
+.md-wizard .md-steps { display:flex; list-style:none; gap:12px; padding:13px var(--pad); margin:0; border-block:1px solid var(--md-edge); background:var(--md-soft); flex:none }
+.md-wizard .md-steps li { display:flex; align-items:center; gap:7px; color:var(--md-sub); font-size:13px; flex:1 }
+.md-wizard .md-steps b { width:22px; height:22px; display:grid; place-items:center; border-radius:50%; border:1px solid var(--md-edge); font-size:12px }
+.md-wizard .md-steps [aria-current] { color:var(--md-link); font-weight:600 }
+.md-steps [aria-current] b { background:#2958b4; color:#fff }
+.md-wizard .md-steps .md-done b { color:#fff; background:#0b8673 }
+.md-wizard .md-wizbody { padding:22px var(--pad); overflow:auto; min-height:0; outline:none }
+.md-wizard .md-wizbody h3 { font-size:15px; margin-bottom:12px }
+.md-wizard .md-stackoptions,.md-wizard .md-wizpair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+.md-wizard .md-stackoptions { margin-bottom:20px }
+.md-stackoptions button { display:flex; flex-direction:column; align-items:flex-start; gap:5px; padding:15px; border:1px solid var(--md-edge); border-radius:7px; text-align:left }
+.md-stackoptions button strong { display:flex; align-items:center; gap:9px; font-weight:600 }
+.md-stackoptions button i { width:15px; height:15px; border:1px solid var(--md-sub); border-radius:50% }
+.md-stackoptions [aria-pressed=true] { border-color:var(--md-link); background:var(--md-soft); color:var(--md-link); box-shadow:inset 0 0 0 1px var(--md-link) }
+.md-stackoptions [aria-pressed=true] i { border:4px solid var(--md-link) }
+.md-wizard label { display:grid; gap:6px; margin:0; font:inherit; font-weight:550; color:inherit; min-width:0 }
+.md-board .md-wizard :is(input:not([type=checkbox]),select,textarea) { box-sizing:border-box; min-width:0; width:100%; padding:0 10px; height:38px; border:1px solid var(--md-edge); border-radius:5px; font:inherit; font-weight:400; color:var(--md-text); background:var(--md-bg) }
+.md-wizard .md-context { margin-top:8px }
+.md-wizard .md-check { display:flex; align-items:center; margin-top:15px; gap:9px; cursor:pointer }
+.md-wizard .md-check input { appearance:auto; width:16px; height:16px; accent-color:var(--md-link); cursor:pointer; padding:0 }
+.md-wizard .md-storage { grid-template-columns:minmax(0,2fr) minmax(0,1fr); margin-top:12px }
+.md-wizard .md-advanced { margin-top:19px; border-top:1px solid var(--md-edge); padding-top:14px }
+.md-advanced summary { cursor:pointer; font-weight:550; color:var(--md-link) }
+.md-advanced[open] summary { margin-bottom:12px }
+.md-board .md-wizard :is(textarea,pre) { font:13px/1.5 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; margin:0; color:inherit; background:var(--md-soft) }
+.md-board .md-wizard label textarea { height:126px; resize:vertical; padding-block:8px; font-family:ui-monospace,monospace; font-size:13px }
+.md-wizard dl { display:grid; grid-template-columns:30% 1fr; gap:7px 10px; margin:0 }
+.md-wizard dt { color:var(--md-sub) }
+.md-wizard dd { margin:0; font-weight:550 }
+.md-wizard p { margin:6px 0 }
+.md-wizard .md-callout { border-radius:6px; padding:12px 15px; background:var(--md-tint); font-size:13px; margin-top:18px }
+.md-callout p:last-child { margin-bottom:0 }
+.md-wizard .md-wizerror { color:var(--md-bad); padding:12px var(--pad); background:color-mix(in srgb,#ed5944 8%,var(--md-bg)); max-height:25vh; overflow:auto }
+.md-wizard .md-progress { display:flex; gap:10px; align-items:center }
+.md-spinner { flex:none; width:16px; height:16px; border:2px solid var(--md-edge); border-top-color:var(--md-link); border-radius:100%; animation:md-spin 1s linear infinite }
+@keyframes md-spin { to { transform:rotate(360deg) } }
+.md-wizard footer { border-top:1px solid var(--md-edge); justify-content:flex-end; flex-wrap:wrap }
+.md-wizard footer button { height:auto; min-height:36px; border-radius:5px; padding:7px 14px; font-weight:550; border:1px solid var(--md-edge) }
+.md-wizard footer .md-secondary:first-child { margin-right:auto }
+.md-wizard footer button:disabled { opacity:.55; cursor:default }
+@media (max-width:560px) {
+  .md-board .md-wizard { --pad:14px }
+  .md-wizard .md-steps { gap:3px }
+  .md-wizard .md-steps li { flex-direction:column; font-size:12px; gap:4px }
+  .md-wizard .md-stackoptions,.md-wizard .md-wizpair:not(.md-storage) { grid-template-columns:1fr; gap:9px }
+  .md-stackoptions button { padding:10px }
+  .md-wizard footer { gap:7px }
+  .md-wizard footer button { padding-inline:9px }
+}

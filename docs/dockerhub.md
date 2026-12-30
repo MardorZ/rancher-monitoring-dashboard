@@ -20,6 +20,10 @@ https://mardorz.github.io/rancher-monitoring-dashboard/
 
 Once active, reload Rancher and install **Monitoring Dashboard** from **Extensions → Available**. After repository refreshes, new versions appear under **Installed → Upgrade**. If you already use the Docker catalog, follow the [one-time migration instructions](https://github.com/MardorZ/rancher-monitoring-dashboard#switching-from-a-docker-catalog).
 
+## Install a monitoring stack
+
+Select **(Install)** next to **No monitoring** to deploy VictoriaMetrics K8s Stack or kube-prometheus-stack. Choose a trusted repository, chart version, namespace, optional Grafana and a StorageClass from that cluster. Review the Helm values before confirming. Adding a repository is a separate action that persists if you cancel. The [installation guide](https://github.com/MardorZ/rancher-monitoring-dashboard#install-monitoring-on-a-cluster) covers permissions, storage and troubleshooting.
+
 ## Alternative using this Docker image
 
 The catalog supports Linux on AMD64 and ARM64. Rancher Manager must support the v3 UI Extensions API.
@@ -28,7 +32,7 @@ The catalog supports Linux on AMD64 and ARM64. Rancher Manager must support the 
 2. Enter this public image reference. Leave image pull secrets empty.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.5.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.6.0
 ```
 
 3. Select **Load**. When the repository is ready, reload Rancher and open **Extensions → Available → Monitoring Dashboard → Install**.

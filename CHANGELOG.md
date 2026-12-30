@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- Add an installation wizard next to “No monitoring” for VictoriaMetrics K8s Stack and kube-prometheus-stack. Installation controls stay hidden in kiosk mode.
+- Use an existing Helm repository or confirm adding the official repository to the target cluster. Select a stable chart version compatible with its Kubernetes version.
+- Choose a namespace, optional Grafana and persistent storage from the cluster's StorageClasses. Review generated values alongside custom Helm settings before installing.
+- Check for existing monitoring and required permissions. Follow the Rancher Helm operation and refresh the dashboard automatically when the stack starts reporting.
+
 ## 1.5.0
 
 - Show CPU and RAM usage, total capacity and capacity-weighted percentages across reporting clusters. Keep the totals visible when filtering or rotating kiosk pages.

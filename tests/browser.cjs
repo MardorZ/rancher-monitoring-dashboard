@@ -151,6 +151,7 @@ function mock(url) {
  await page.setViewportSize({width:1920,height:1080});
  await page.getByRole('button',{name:'Kiosk',exact:true}).click();
  await page.locator('.md-kiosk').waitFor();
+ assert.equal(await page.locator('.md-install').count(),0);
  const fits=()=>page.evaluate(()=>{
    const wrap=document.querySelector('.md-wrap');
    const totals=document.querySelector('.md-totals');
@@ -206,6 +207,7 @@ function mock(url) {
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
  await page.evaluate(()=>app.unmount());
  assert.deepEqual(errors,[]);
+ await require('./wizard.cjs')({browser,html,vue,bundle,id,project,mock,service});
  console.log('UI OK: Vue 3 mount, weighted totals, critical counts, compact tooltips, alert links, pod capacity, traffic, kiosk pagination, filters, sorting, period, new cluster, mobile, unmount.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

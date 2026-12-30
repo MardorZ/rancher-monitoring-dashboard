@@ -44,7 +44,7 @@ For installations without access to GitHub Pages, the Docker catalog serves the 
 2. Paste the following value into **Catalog Image Reference**. Leave **Image Pull Secrets** empty for the public image.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.5.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.6.0
 ```
 
 3. Select **Load**. After the Helm repository becomes active, reload Rancher and open **Extensions → Available**.
@@ -58,6 +58,27 @@ docker.io/mardorz/rancher-monitoring-dashboard:1.5.0
 - **Future releases** — update the catalog Deployment image to the published numeric tag, refresh its Helm repository and use the extension upgrade action. Keep the catalog service available while the extension is installed.
 - **Mirrors** — preserve the image basename `rancher-monitoring-dashboard`. The chart uses the service name Rancher derives from it. The standalone Helm chart requires the matching catalog service.
 - **Removal** — uninstall the extension in **Installed**, then remove its catalog if it is no longer needed.
+
+## Install monitoring on a cluster
+
+Select **(Install)** next to **No monitoring** in a cluster row. The wizard works on one target cluster at a time. It checks for existing monitoring services, Helm releases, operators and custom resource definitions (CRDs). Investigate any conflicts in Rancher before installing another stack. The wizard is hidden in kiosk mode.
+
+1. **Source** — choose [VictoriaMetrics K8s Stack](https://docs.victoriametrics.com/helm/victoria-metrics-k8s-stack/) (`victoria-metrics-k8s-stack`, release `vmks`) or [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/blob/main/charts/kube-prometheus-stack/README.md) (release `kps`). Use an existing trusted repository or select **Add repository & continue**. This creates a cluster-wide Helm repository on the target cluster. The repository stays there if you cancel later.
+2. **Configure** — choose a namespace (default `monitoring`) and a chart version. The wizard selects the latest stable version matching the chart's declared Kubernetes requirements. Grafana is optional and enabled by default.
+3. **Review** — check the cluster name and ID, namespace, chart, storage and generated Helm values. The wizard checks permissions and verifies the target again before submission. These charts install cluster-wide resources, including roles and CRDs.
+4. **Install** — select **Install on** followed by the cluster name. Rancher creates the release in the selected namespace. The wizard creates the namespace first if needed. Minimize the dialog and return with **Install status** to follow progress. After deployment, the dashboard checks for metrics automatically.
+
+![Monitoring configuration with a sample cluster and its default StorageClass](docs/install.png)
+
+### Storage and advanced settings
+
+The wizard reads StorageClasses from the target cluster. With exactly one default, it preselects that class and **20 GiB** for metrics. Otherwise persistence starts off. To enable it, choose a class that supports a `ReadWriteOnce` claim and enter a size in GiB. Check the provisioner, capacity and replication policy before deploying. Without persistence, replacing a pod can discard its metric history. Grafana storage is configured separately through chart values.
+
+Use **Advanced Helm values** for chart-specific settings such as retention. Supply a single YAML mapping with unique keys. Leave the namespace, Grafana switch and metric storage to the wizard. Switching stacks clears custom values. Use trusted values and reference existing Secrets for credentials.
+
+### Troubleshooting and removal
+
+If an installation stalls or fails, inspect **Apps → Recent Operations** and **Installed Apps** before retrying. Closing the page leaves submitted Helm operations running in Rancher. Manage upgrades and uninstalls through **Installed Apps**. The wizard never deletes resources. A namespace, volumes, CRDs or a repository can remain after an uninstall. Check ownership and data retention before cleaning them up.
 
 ## Kiosk mode
 
@@ -108,7 +129,7 @@ The browser lists the clusters visible in the Rancher session on each refresh. I
 - The queries assume each backend reports on its own cluster. Shared backends can duplicate values. Node Exporter, kube-state-metrics and the ALERTS series provide different parts of the dashboard. Missing metrics remain blank.
 - Users need permission to list accessible clusters, list services and read the appropriate service proxies. No extra privileges are granted by the chart.
 
-GitHub Pages serves the Helm index, chart archives and versioned UI files over HTTPS. The optional Docker catalog serves the same UI files on port 8080 as a non-root user. The Vue extension sends read-only requests through the user's existing Rancher session. There are no embedded credentials, external analytics or per-cluster deployments. See [Security](SECURITY.md).
+GitHub Pages serves the Helm index, chart archives and versioned UI files over HTTPS. The optional Docker catalog serves the same UI files on port 8080 as a non-root user. Dashboard discovery and polling are read-only. The optional installer uses the signed-in user's existing Rancher permissions and requires separate confirmation for adding a repository and installing a stack. The extension includes no credentials or external analytics. See [Security](SECURITY.md).
 
 ## Builds and releases
 

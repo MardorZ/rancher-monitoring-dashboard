@@ -1,18 +1,19 @@
 {
   "name": "rancher-monitoring-dashboard",
   "private": true,
-  "version": "1.5.0",
+  "version": "1.6.0",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "update:support": "node scripts/support.mjs",
-    "test": "node tests/monitoring.test.mjs",
+    "test": "node tests/monitoring.test.mjs && node tests/installer.test.mjs",
     "test:browser": "node tests/browser.cjs"
   },
   "devDependencies": {
     "@vue/compiler-sfc": "3.5.42",
     "esbuild": "0.27.3",
     "playwright": "1.62.1",
+    "semver": "7.8.6",
     "vue": "3.5.42",
     "yaml": "2.9.1"
   },

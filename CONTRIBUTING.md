@@ -22,11 +22,14 @@ sh scripts/smoke.sh catalog:smoke
 
 Use `linux/arm64` for the local Docker build on ARM64. The browser test intercepts network traffic and uses synthetic data. Use the resulting `dist/light.png`, `dist/dark.png` and `dist/kiosk.png` to refresh the previews in `docs/`. To regenerate the catalog PNG after changing `src/icon.svg`, run `node scripts/icon.mjs` before building. The smoke test runs the catalog read-only on a random loopback port and verifies the Helm index, service address, compressed archive and individual plugin files.
 
+The browser suite also tests the install wizard against simulated Rancher responses. Use `dist/install.png` for the configuration preview. Keep all test runs isolated from real clusters and use synthetic data for screenshots.
+
 ## Source layout
 
 - `src/index.mjs` registers one global product with the Rancher shell. The host provides Vue.
 - `src/discovery.mjs` selects monitoring services. Include counterexamples when adding a service pattern.
 - `src/client.mjs` handles API requests, caching, cancellation and concurrency.
+- `src/InstallWizard.vue` renders the four installation steps. `src/install-config.mjs` selects chart versions, validates YAML and generates values. `src/installer.mjs` checks the target cluster and submits and follows Rancher operations.
 - `src/kiosk.mjs` manages fullscreen, page sizing and rotation.
 - `src/lifecycle.mjs` matches Rancher's reported version to the bundled upstream dates. Run `pnpm update:support` to refresh `src/support.json` from the [Kubernetes release data](https://github.com/kubernetes/website/tree/main/data/releases). GitHub Actions also refreshes this schedule at build time and uses the checked-in copy if the download or validation fails. Local builds use the bundled dates by default.
 - `src/metrics.mjs` contains the PromQL expressions and result parsing.
