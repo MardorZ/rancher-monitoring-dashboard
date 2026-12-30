@@ -10,11 +10,11 @@
     "test:browser": "node tests/browser.cjs"
   },
   "devDependencies": {
-    "@vue/compiler-sfc": "3.5.42",
+    "@vue/compiler-sfc": "3.5.48",
     "esbuild": "0.28.2",
     "playwright": "1.66.1",
     "semver": "7.8.6",
-    "vue": "3.5.42",
+    "vue": "3.5.48",
     "yaml": "2.9.1"
   },
   "license": "MIT",
