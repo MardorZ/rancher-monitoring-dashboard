@@ -114,7 +114,8 @@ def publish_version(version, chart, bundle):
     (path / version / "plugin").mkdir(parents=True)
     for name, data in assets.items():
         (path / version / name).write_bytes(data)
-    shutil.copyfile(bundle, path / f"{version}.tgz")
+    copied = shutil.copyfile(bundle, path / f"{version}.tgz")
+    require(digest(copied) == digest(bundle), "Published plugin differs from its source archive")
     package(chart, SITE / "charts" / chart.name, version)
 
 

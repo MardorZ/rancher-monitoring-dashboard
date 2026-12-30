@@ -17,6 +17,16 @@ archive = f'{name}-{version}.tgz'
 
 
 class PagesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The local and published tarballs may legitimately have different timestamps.
+        # Always compare this local catalog with a site built from that same catalog.
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.addClassCleanup(setattr, pages, 'SITE', pages.SITE)
+        pages.SITE = Path(temp.name) / 'site'
+        pages.build({version: (source / name / archive, source / archive)})
+
     def test_exact_package_and_fallback_files(self):
         public = pages.SITE / 'extensions' / name
         self.assertEqual((public / f'{version}.tgz').read_bytes(), (source / archive).read_bytes())

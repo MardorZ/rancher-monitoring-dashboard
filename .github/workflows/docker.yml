@@ -45,7 +45,6 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm test
           pnpm build
-          python3 scripts/pages.py --local
           python3 tests/pages_test.py
           pnpm exec playwright install --only-shell chromium
           pnpm run test:browser
@@ -135,7 +134,17 @@ jobs:
 
           Multi-platform image digest: \`$DIGEST\`
           EOF
-          gh release create "$tag" --target "$target" --latest --notes-file notes.md \
+          # Preserve the original image revision on recovery. Reuse an existing
+          # tag only if it points to that same build. Avoid re-targeting the tag.
+          tag_sha=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+          if [[ -n "$tag_sha" ]]; then
+            [[ "$tag_sha" == "$target" ]] || { echo "::error::Existing tag does not match image revision"; exit 1; }
+            selection=(--verify-tag)
+          else
+            selection=(--target "$target")
+          fi
+          gh release create "$tag" "${selection[@]}" --latest --notes-file notes.md \
             --title "Rancher Monitoring Dashboard $VERSION" image.txt SHA256SUMS ./*.tgz
 
   repository:
