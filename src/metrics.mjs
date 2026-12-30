@@ -1,6 +1,11 @@
 // One labelled vector per cluster. CPU is weighted by core count and memory by bytes.
-const cpu = '100 * (1 - avg(max by(instance,cpu) (rate(node_cpu_seconds_total{mode="idle"}[5m]))))';
-const ram = '100 * (1 - sum(max by(instance) (node_memory_MemAvailable_bytes)) / sum(max by(instance) (node_memory_MemTotal_bytes)))';
+const idle = 'max by(instance,cpu) (rate(node_cpu_seconds_total{mode="idle"}[5m]))';
+const cpu = '100 * (1 - avg(' + idle + '))';
+const total = 'max by(instance) (node_memory_MemTotal_bytes)';
+const available = 'max by(instance) (node_memory_MemAvailable_bytes)';
+// Only include instances with both samples, so a missing gauge never counts as 100% used.
+const ramTotal = 'sum(' + total + ' and ' + available + ')';
+const ram = '100 * (1 - sum(' + available + ' and ' + total + ') / ' + ramTotal + ')';
 const nodes = 'max by(node) (kube_node_status_condition{condition="Ready",status="true"})';
 // Fall back to the reported capacity only on nodes without an allocatable series.
 const podSlots = 'max by(node) (kube_node_status_allocatable{resource="pods"}) or max by(node) (kube_node_status_capacity{resource="pods"})';
@@ -18,7 +23,7 @@ const aggregate = expressions => Object.entries(expressions)
   .map(([key, expr]) => 'label_replace((' + expr + '),"md_stat","' + key + '","","")').join(' or ');
 export const historyQuery = aggregate({ cpu, ram });
 export const snapshotQuery = aggregate({
-  cpu, ram,
+  cpu, ram, cpuTotal: 'count(' + idle + ')', ramTotal,
   ready: 'sum(' + nodes + ')', nodes: 'count(' + nodes + ')',
   pods: 'sum(max by(namespace,pod) (kube_pod_status_phase{phase="Running"}))',
   podLimit: 'sum(' + podSlots + ')', limitNodes: 'count(' + podSlots + ')',
@@ -40,12 +45,14 @@ export function unpack(data) {
     if (key === 'alerts') {
       const severity = String(metric.severity || '').toLowerCase();
       if (Object.hasOwn(levels, severity) && !['Watchdog', 'DeadMansSwitch'].includes(metric.alertname) && v > 0) {
-        alerts.push({ name: metric.alertname || 'Alert', severity, count: v, level: levels[severity] });
+        alerts.push({ name: metric.alertname || 'Alert', severity, rawSeverity:metric.severity, count: v, level: levels[severity] });
       }
-    } else if (['cpu', 'ram', 'ready', 'nodes', 'pods', 'podLimit', 'limitNodes', 'rx', 'tx', 'pending', 'targets', 'down', 'alertSignal'].includes(key)) {
+    } else if (['cpu', 'ram', 'cpuTotal', 'ramTotal', 'ready', 'nodes', 'pods', 'podLimit', 'limitNodes', 'rx', 'tx', 'pending', 'targets', 'down', 'alertSignal'].includes(key)) {
       metrics[key] = v;
     }
   }
+  if (metrics.cpu == null) delete metrics.cpuTotal;
+  if (metrics.ram == null) delete metrics.ramTotal;
   if (metrics.limitNodes != null && metrics.nodes != null && metrics.limitNodes !== metrics.nodes) {
     delete metrics.podLimit;
   }
@@ -68,6 +75,16 @@ export function unpackHistory(response, start, step, count) {
     history[metric.md_stat] = line;
   }
   return history;
+}
+
+export function usage(metrics, key) {
+  const percent = metrics[key], capacity = metrics[key + 'Total'];
+  if (!(capacity > 0) || !Number.isFinite(percent) || percent < 0 || percent > 100) return null;
+  const memory = key === 'ram';
+  const divisor = memory ? (capacity >= 2 ** 30 ? 2 ** 30 : 2 ** 20) : 1;
+  const unit = memory ? (divisor === 2 ** 30 ? 'GiB' : 'MiB') : 'cores';
+  const format = n => n > 0 && n < 0.01 ? '<0.01' : n.toLocaleString('en-US', { maximumFractionDigits:2 });
+  return format(capacity / divisor * percent / 100) + ' / ' + format(capacity / divisor) + ' ' + unit;
 }
 
 export function formatRate(value) {

@@ -1,10 +1,15 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue';
 import { createClient, runPool } from './client.mjs';
-import { formatRate } from './metrics.mjs';
+import { formatRate, usage } from './metrics.mjs';
+import { alertUrl } from './discovery.mjs';
+import { support } from './lifecycle.mjs';
 import { useKiosk } from './kiosk.mjs';
 
 const paths = {
+  standard:'M5 12l5 5L20 6',
+  expired:'M12 3 2 21h20L12 3ZM12 10v4m0 3v.1',
+  unknown:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18zm-3 7a3 3 0 1 1 3 3v1m0 3v.1',
   tv: 'M3 4h18v13H3z M8 21h8M12 17v4',
   exit: 'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6',
   pause: 'M8 5v14M16 5v14',
@@ -69,24 +74,27 @@ const tabs = computed(() => [
   ['attention', 'Needs attention', danger],
   ['missing', 'No data', r => ['error','absent','empty'].includes(r.state)]
 ]);
-const columns = [['name','Cluster'],['backend','Data source'],['cpu','CPU'],['ram','RAM'],['ready','Ready nodes'],['pods','Pods'],['network','Network'],['firing','Alerts']];
+const columns = [['name','Cluster'],['version','Kubernetes'],['backend','Data source'],['cpu','CPU'],['ram','RAM'],['ready','Ready nodes'],['pods','Pods'],['network','Network'],['firing','Alerts']];
 const hints = {
+  version:'Upstream Kubernetes support · Green: standard · Yellow: maintenance · Red: end of life',
   pods:'Running pods / total pod slots across nodes',
   network:'Receive ↓ and transmit ↑ per second over 5 minutes. Sort by combined traffic.',
   firing:'Firing alerts at warning severity or higher'
 };
 const rank = {live:0, error:1, empty:2, absent:3, loading:4};
 function sortBy(key) {
-  ascending.value = sortKey.value === key ? !ascending.value : ['name','backend'].includes(key);
+  ascending.value = sortKey.value === key ? !ascending.value : ['name','version','backend'].includes(key);
   sortKey.value = key;
 }
+const today = ref(new Date().toISOString().slice(0,10));
 const visible = computed(() => {
   const q = search.value.toLowerCase().trim();
   const key = sortKey.value;
-  const get = r => key === 'name' ? r.name : key === 'backend' ? r.backend?.label : r.metrics[key];
+  const get = r => key === 'name' ? r.name : key === 'version' ? r.support.number : key === 'backend' ? r.backend?.label : r.metrics[key];
   const byName = (a,b) => a.name.localeCompare(b.name, 'en', { numeric:true });
   return rows.value.filter(tabs.value.find(([k]) => k === filter.value)[2])
-    .filter(r => [r.name,r.id,r.backend?.label,r.backend?.key].some(v => v?.toLowerCase().includes(q)))
+    .filter(r => [r.name,r.id,r.gitVersion,r.backend?.label,r.backend?.key].some(v => v?.toLowerCase().includes(q)))
+    .map(r => ({ ...r, support:support(r.gitVersion, today.value) }))
     .sort((a,b) => {
       if (key === 'default') return rank[a.state]-rank[b.state] || byName(a,b);
       const x = get(a), y = get(b);
@@ -97,6 +105,40 @@ const visible = computed(() => {
 const { board, space, kiosk, paused, page, pageCount, displayed, enter, leave, move } = useKiosk(visible, open);
 const scope = computed(() => [filter.value !== 'all' && tabs.value.find(t => t[0] === filter.value)[1], search.value.trim()].filter(Boolean).join(' · '));
 const statuses = { loading:'Loading…', absent:'No monitoring found', empty:'No metrics', error:'Query failed' };
+const tip = ref(null);
+const lookups = new AbortController();
+let dayTimer;
+function updateDay() {
+  today.value = new Date().toISOString().slice(0,10);
+  clearTimeout(dayTimer);
+  dayTimer = setTimeout(updateDay, 86400000 - Date.now() % 86400000 + 100);
+}
+function hideTip() { tip.value = null; }
+function tipEvents(row, key) {
+  function show(event) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const width = Math.min(290, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.left + rect.width/2 - width/2, window.innerWidth - width - 12));
+    const above = rect.top > 140;
+    const style = { width:width+'px', left:left+'px', top:(above ? rect.top-8 : rect.bottom+8)+'px', transform:above ? 'translateY(-100%)' : '' };
+    if (key === 'version') {
+      tip.value = { style, title:row.gitVersion, text:'Upstream Kubernetes · ' + row.support.label + '\n' + row.support.detail };
+    } else if (key === 'backend') {
+      const { backend } = row;
+      tip.value = { style, title:backend.label + ' …', text:backend.key + (row.partial ? '\nPartial response' : '') };
+      const current = tip.value;
+      client.version(backend, lookups.signal).then(version => {
+        if (tip.value === current) current.title = backend.label + ' ' + (version || '· Version unavailable');
+      });
+    } else {
+      const history = row.historyUnavailable ? 'History unavailable' : 'Last ' + hours.value + (hours.value === 1 ? ' hour' : ' hours') + ' · 0–100%';
+      tip.value = { style, title:key.toUpperCase() + ' · ' + (usage(row.metrics,key) || 'Capacity unavailable'),
+        text:(key === 'cpu' ? '5-minute average' : 'Used memory') + ' · ' + pct(row.metrics[key]) + '\n' + history };
+    }
+  }
+  return { mouseenter:show, focus:show, click:show, mouseleave:hideTip, blur:hideTip };
+}
+watch([page, kiosk, open, search, filter, sortKey, ascending, last, today], hideTip);
 function toggle(r) {
   open.value = open.value === r.id ? '' : r.id;
   if (open.value) nextTick(() => board.value?.querySelector('.md-details')?.scrollIntoView({ block:'nearest' }));
@@ -106,6 +148,7 @@ function plan() {
   if (!destroyed && !document.hidden && interval.value && !loading.value) timer = setTimeout(() => refresh(), interval.value * 1000);
 }
 function visibility() {
+  updateDay();
   if (!document.hidden && interval.value && Date.now() - last.value >= interval.value*1000) refresh();
   else plan();
 }
@@ -137,17 +180,28 @@ async function refresh(force = false) {
 }
 watch(interval, plan);
 watch(hours, () => refresh());
-onMounted(() => { document.addEventListener('visibilitychange', visibility); refresh(); });
+onMounted(() => {
+  document.addEventListener('visibilitychange', visibility);
+  window.addEventListener('resize', hideTip);
+  window.addEventListener('scroll', hideTip, true);
+  updateDay();
+  refresh();
+});
 onBeforeUnmount(() => {
   destroyed = true;
   controller?.abort();
+  lookups.abort();
+  clearTimeout(dayTimer);
+  window.removeEventListener('resize', hideTip);
+  window.removeEventListener('scroll', hideTip, true);
   clearTimeout(timer);
   document.removeEventListener('visibilitychange', visibility);
 });
 </script>
 
 <template>
-  <section ref="board" class="md-board" :class="{ 'md-kiosk':kiosk }" lang="en" aria-label="Monitoring Dashboard">
+  <section ref="board" class="md-board" :class="{ 'md-kiosk':kiosk }" lang="en" aria-label="Monitoring Dashboard" @keydown.esc="hideTip">
+    <div v-if="tip" class="md-tip" role="tooltip" :style="tip.style"><strong>{{ tip.title }}</strong>{{ tip.text }}</div>
     <div class="md-head">
       <div class="md-actions">
         <h1>Monitoring Dashboard</h1>
@@ -206,15 +260,24 @@ onBeforeUnmount(() => {
               <tr class="md-row" :class="{'md-active':open === r.id}">
                 <td><button class="md-cluster" :aria-expanded="open === r.id" :title="r.id + ' · Details'" @click="toggle(r)"><Icon name="chevron"/><span>{{ r.name }}</span></button></td>
                 <td>
-                  <span v-if="r.state === 'live'" class="md-source" :class="{ 'md-vm': r.backend.kind !== 'prometheus' }" :title="r.backend.key">
+                  <button v-if="r.gitVersion" class="md-version" :class="'md-' + r.support.phase" v-on="tipEvents(r,'version')"
+                    :aria-label="'Kubernetes ' + r.gitVersion + ' · ' + r.support.label + ' · ' + r.support.detail">
+                    <Icon :name="r.support.phase === 'maintenance' ? 'clock' : r.support.phase" :size="14"/>{{ r.support.number || r.gitVersion }}
+                  </button>
+                  <span v-else class="md-muted" title="Kubernetes version unavailable">–</span>
+                </td>
+                <td>
+                  <button v-if="r.state === 'live'" class="md-source" :class="{ 'md-vm': r.backend.kind !== 'prometheus' }" v-on="tipEvents(r,'backend')">
                     <i></i>{{ r.backend.label }} <b v-if="r.partial" title="Partial response">!</b>
-                  </span>
+                  </button>
                   <span v-else class="md-muted" :class="{'md-fail':r.state === 'error'}" :title="r.error">{{ r.error || statuses[r.state] }}</span>
                 </td>
                 <td v-for="k in ['cpu','ram']" :key="k">
-                  <div class="md-load" :class="['md-' + k, { 'md-hot':r.metrics[k] >= 90 }]" :title="r.historyUnavailable ? 'History unavailable' : 'Last ' + hours + (hours === 1 ? ' hour' : ' hours') + ' · 0–100%'">
+                  <button v-if="r.metrics[k] != null" class="md-load" :class="['md-' + k, { 'md-hot':r.metrics[k] >= 90 }]"
+                    :aria-label="k.toUpperCase() + ' ' + pct(r.metrics[k]) + ' · ' + (usage(r.metrics,k) || 'Capacity unavailable')" v-on="tipEvents(r,k)">
                     <span>{{ pct(r.metrics[k]) }}</span><Spark :data="r.history[k]"/>
-                  </div>
+                  </button>
+                  <span v-else class="md-muted">–</span>
                 </td>
                 <td :class="{'md-fail':r.metrics.ready < r.metrics.nodes}">{{ fmt(r.metrics.ready) }}<span v-if="r.metrics.nodes != null" class="md-muted"> / {{ fmt(r.metrics.nodes) }}</span></td>
                 <td :title="'Pending: ' + fmt(r.metrics.pending)" class="md-pod-count">
@@ -231,7 +294,7 @@ onBeforeUnmount(() => {
                 <td><button v-if="r.metrics.firing > 0" class="md-badge" :class="{'md-warning': r.alerts[0].level === 1}" :title="r.alerts[0].severity" :aria-label="r.metrics.firing + (r.metrics.firing === 1 ? ' firing alert for ' : ' firing alerts for ') + r.name" @click="toggle(r)"><Icon name="alert" :size="14"/>{{ r.metrics.firing }}</button><span v-else>{{ fmt(r.metrics.firing) }}</span></td>
               </tr>
               <tr v-if="open === r.id" class="md-details">
-                <td colspan="8"><div class="md-detailgrid">
+                <td :colspan="columns.length"><div class="md-detailgrid">
                   <div>
                     <h3>Cluster</h3>
                     <a :href="'/dashboard/c/' + r.id + '/explorer'" target="_blank" rel="noopener noreferrer">{{ r.id }} <Icon name="external" :size="14"/></a>
@@ -241,14 +304,20 @@ onBeforeUnmount(() => {
                     <p v-if="r.partial || r.historyUnavailable || r.error" class="md-fail">{{ r.error || (r.partial ? 'Partial monitoring data' : 'History unavailable') }}</p>
                   </div>
                   <div>
-                    <h3>Firing alerts</h3>
-                    <div v-for="a in r.alerts" :key="a.name + '/' + a.severity" class="md-alarm"><b>{{ a.count }} ×</b> {{ a.name }} <span :class="{'md-warning':a.level === 1}">{{ a.severity }}</span></div>
+                    <h3>Firing alerts
+                      <a v-if="r.backend?.alertSource" :href="alertUrl(r.backend.alertSource)" target="_blank" rel="noopener noreferrer">Open {{ r.backend.alertSource.label }} <Icon name="external" :size="14"/></a>
+                    </h3>
+                    <div v-for="a in r.alerts" :key="a.name + '/' + a.rawSeverity" class="md-alarm"><b>{{ a.count }} ×</b>
+                      <a v-if="r.backend?.alertSource" :href="alertUrl(r.backend.alertSource,a)" target="_blank" rel="noopener noreferrer">{{ a.name }}</a>
+                      <template v-else>{{ a.name }}</template>
+                      <span :class="{'md-warning':a.level === 1}">{{ a.severity }}</span>
+                    </div>
                     <p v-if="!r.alerts?.length">{{ r.metrics.firing === 0 ? 'No warning or higher alerts' : 'Alert data unavailable' }}</p>
                   </div>
                 </div></td>
               </tr>
             </template>
-            <tr v-if="!visible.length"><td class="md-empty" colspan="8">{{ loading ? 'Loading clusters…' : rows.length ? 'No clusters match your filters.' : 'No clusters are visible.' }}</td></tr>
+            <tr v-if="!visible.length"><td class="md-empty" :colspan="columns.length">{{ loading ? 'Loading clusters…' : rows.length ? 'No clusters match your filters.' : 'No clusters are visible.' }}</td></tr>
           </tbody>
         </table>
       </div></div>

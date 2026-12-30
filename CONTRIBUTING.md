@@ -28,6 +28,7 @@ Use `linux/arm64` for the local Docker build on ARM64. The browser test intercep
 - `src/discovery.mjs` selects monitoring services. Include counterexamples when adding a service pattern.
 - `src/client.mjs` handles API requests, caching, cancellation and concurrency.
 - `src/kiosk.mjs` manages fullscreen, page sizing and rotation.
+- `src/lifecycle.mjs` matches Rancher's reported version to the bundled upstream dates. Run `pnpm update:support` to refresh `src/support.json` from the [Kubernetes release data](https://github.com/kubernetes/website/tree/main/data/releases). GitHub Actions also refreshes this schedule at build time and uses the checked-in copy if the download or validation fails. Local builds use the bundled dates by default.
 - `src/metrics.mjs` contains the PromQL expressions and result parsing.
 - `scripts/build.mjs` generates `dist/catalog`. The Go server embeds that directory in two static binaries.
 

@@ -12,11 +12,14 @@ const html='<!doctype html><meta charset="utf-8"><style>body{margin:0;font:14px 
 function service(name,port,ns='monitoring') {return {metadata:{name,namespace:ns},spec:{ports:[{port,name:'http'}]}}}
 function mock(url) {
  const u=new URL(url),p=u.pathname;
- if(p==='/v1/management.cattle.io.clusters')return {data:names.map((name,i)=>({spec:{displayName:name},metadata:{name:'c-'+i}}))};
+ if(p==='/v1/management.cattle.io.clusters')return {data:names.map((name,i)=>({spec:{displayName:name},metadata:{name:'c-'+i},
+   status:{version:{gitVersion:['v1.37.2','v1.35.9+rke2r1','v1.37.2','v1.36.4+k3s1','v1.36.1','v1.37.1','v1.36.3','v1.34.3','v1.37.2','v1.35.7','v1.36.2'][i]}}}))};
  const i=+p.split('/')[3].slice(2);
- if(p.endsWith('/services'))return {items:i<7?[i===1||i===3?service('vmsingle-vmks',8428):service('prometheus-server',9090)]:[]};
+ if(p.endsWith('/services'))return {items:i<7?(i===1||i===3?[service('vmsingle-vmks',8428),service('vmalert-stack',8080),service('alertmanager',9093)]:[service('prometheus-server',9090)]):[]};
  if(p.endsWith('/query')){
  const n=[18,12,6,9,5,8,21][i], alerts=[0,2,0,1,0,0,0][i],metrics={cpu:[42,66,23,56.5,31,17,48][i],ram:[67,77,32,49.5,55,26.8,61][i],nodes:n,ready:i===1?n-1:n,pods:n*21+i*7,podLimit:n*110,limitNodes:n,rx:[3020000,910000,731000,31200000,80000,8040000,716000][i],tx:[810000,3490000,431000,15600000,217000,2200000,112000][i],pending:i===1?2:0,targets:n*9,down:0,alertSignal:1};
+ metrics.cpuTotal=n*4;
+ metrics.ramTotal=n*16*2**30;
  if(alerts)metrics.alerts=alerts;
  const result=Object.keys(metrics).map(k=>({metric:{md_stat:k,alertname:i===1?'KubeNodeNotReady':'KubePodNotReady',severity:i===1?'critical':'warning'},value:[0,String(metrics[k])]}));
  for(const severity of ['info','none']) result.push({metric:{md_stat:'alerts',alertname:'Ignored',severity},value:[0,'42']});
@@ -28,8 +31,9 @@ function mock(url) {
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try {
- const page=await browser.newPage({viewport:{width:1510,height:720},timezoneId:'UTC'});
+ const page=await browser.newPage({viewport:{width:1510,height:785},timezoneId:'UTC'});
  const errors=[];
+ let versionReads=0;
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
  page.on('console',m=>{if(m.type()==='error')console.log(m.text())});
  await page.route('**/*',async r=>{
@@ -37,10 +41,18 @@ function mock(url) {
    assert.ok(url.startsWith('https://rancher.example.org/'));
    assert.equal(r.request().method(),'GET');
    if(url.endsWith('/dashboard/monitoringdashboard'))return r.fulfill({contentType:'text/html',body:html});
+   if(url.endsWith('/metrics')){
+     versionReads++;
+     return r.fulfill({contentType:'text/plain',body:'vm_app_version{version="victoria-metrics-123", short_version="v1.123.0"} 1\n'});
+   }
+   if(url.endsWith('/status/buildinfo')){
+     versionReads++;
+     return r.fulfill({json:{status:'success',data:{version:'3.8.0'}}});
+   }
    return r.fulfill({json:mock(url)});
  });
  await page.clock.install();
- await page.clock.setFixedTime(new Date('2026-01-01T14:35:12Z'));
+ await page.clock.setFixedTime(new Date('2026-12-30T14:35:12Z'));
  await page.goto('https://rancher.example.org/dashboard/monitoringdashboard');
  await page.addScriptTag({path:vue});
  await page.addScriptTag({path:bundle});
@@ -68,14 +80,44 @@ function mock(url) {
  assert.equal(await page.getByText('No monitoring found',{exact:true}).count(),2);
  assert.equal(await page.getByText('56.5%',{exact:true}).count(),1);
  await page.screenshot({path:project+'/dist/light.png',animations:'disabled',fullPage:true});
+ assert.equal(versionReads,0);
+ const tip=page.getByRole('tooltip');
+ await page.locator('.md-maintenance').first().hover();
+ assert.match(await tip.innerText(),/v1\.35\.9\+rke2r1.*Maintenance mode.*60 days until end of life.*2027-02-28/s);
+ await page.screenshot({path:project+'/dist/support.png',animations:'disabled'});
+ assert.ok(await tip.isVisible());
+ await page.locator('.md-expired').first().focus();
+ assert.match(await tip.innerText(),/past end of life/);
+ await page.locator('.md-expired').first().blur();
+ await page.locator('.md-standard').first().hover();
+ assert.match(await tip.innerText(),/Maintenance starts/);
+ await page.locator('.md-source').first().hover();
+ await tip.filter({hasText:'Prometheus v3.8.0'}).waitFor({timeout:3000});
+ await page.locator('.md-vm').first().hover();
+ await tip.filter({hasText:'VictoriaMetrics v1.123.0'}).waitFor({timeout:3000});
+ await page.locator('.md-source').first().hover();
+ assert.equal(versionReads,2);
+ await page.locator('.md-cpu').first().hover();
+ assert.match(await tip.innerText(),/5\.44 \/ 32 cores/);
+ await page.screenshot({path:project+'/dist/cpu.png',animations:'disabled'});
+ await page.locator('.md-ram').first().hover();
+ assert.match(await tip.innerText(),/34\.3 \/ 128 GiB/);
+ await page.screenshot({path:project+'/dist/memory.png',animations:'disabled'});
+ await page.mouse.move(10,10);
+ assert.equal(await tip.count(),0);
  await page.getByRole('button',{name:'eu-west-prod',exact:true}).click();
  await page.locator('.md-alarm').waitFor({timeout:3000});
+ await page.mouse.move(10,10);
  await page.evaluate(()=>document.body.classList.add('dark'));
  await page.screenshot({path:project+'/dist/dark.png',animations:'disabled',fullPage:true});
  assert.equal(await page.locator('.md-alarm').count(),1);
+ assert.match(await page.getByRole('link',{name:'Open vmalert'}).getAttribute('href'),/http:vmalert-stack:http\/proxy\/vmalert\/alerts\?state=firing$/);
+ assert.match(await page.locator('.md-alarm a').getAttribute('href'),/state=firing&search=KubeNodeNotReady$/);
+ assert.equal(await page.locator('.md-alarm a').getAttribute('target'),'_blank');
  assert.equal(await page.locator('.md-alarm span').innerText(),'critical');
  assert.doesNotMatch(await page.locator('.md-board').innerText(),/grafana|ignored/i);
  await page.getByRole('button',{name:'local',exact:true}).click();
+ assert.equal(await page.locator('.md-details h3 a').count(),0);
  assert.ok(await page.evaluate(()=>document.querySelector('.md-board').getBoundingClientRect().bottom - document.querySelector('.md-wrap').getBoundingClientRect().bottom >= 32));
  await page.getByRole('button',{name:'local',exact:true}).click();
  await page.getByRole('button',{name:'Network',exact:true}).click();
@@ -88,6 +130,9 @@ function mock(url) {
  await page.getByPlaceholder('Search clusters').fill('local');
  assert.equal(await page.locator('.md-row').count(),1);
  await page.getByPlaceholder('Search clusters').fill('');
+ await page.getByRole('button',{name:'Kubernetes',exact:true}).click();
+ assert.equal(await page.locator('.md-cluster').first().innerText(),'edge-demo');
+ await page.getByRole('button',{name:'CPU',exact:true}).click();
  await page.getByLabel('CPU and RAM history').selectOption('6');
  await ready();
  names.push('new-cluster','edge-west','qa');
@@ -142,11 +187,11 @@ function mock(url) {
  assert.equal(await page.locator('.md-row').count(),7);
  await page.getByRole('button',{name:'Exit kiosk'}).click();
  await page.setViewportSize({width:390,height:844});
- assert.equal(await page.locator('.md-row').first().locator('td').nth(4).evaluate(el=>getComputedStyle(el,'::before').content),'"Ready nodes"');
+ assert.equal(await page.locator('.md-row').first().locator('td').nth(5).evaluate(el=>getComputedStyle(el,'::before').content),'"Ready nodes"');
  await page.screenshot({path:project+'/dist/mobile.png',animations:'disabled',fullPage:true});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
  await page.evaluate(()=>app.unmount());
  assert.deepEqual(errors,[]);
- console.log('UI OK: Vue 3 mount, 9 rows, severity filtering, pod capacity, traffic, kiosk pagination, alarm details, filters, sorting, period, new cluster, mobile, unmount.');
+ console.log('UI OK: Vue 3 mount, support badges, version and capacity tooltips, alert links, severity, pod capacity, traffic, kiosk pagination, filters, sorting, period, new cluster, mobile, unmount.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

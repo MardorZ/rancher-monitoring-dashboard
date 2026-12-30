@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- Open firing alerts in Prometheus or vmalert through Rancher. Select an alert name to search for its rule. A matching Alertmanager is a fallback for VictoriaMetrics.
+- Add a sortable Kubernetes column with upstream support badges, maintenance dates and a live end-of-life countdown, including clusters without monitoring.
+- Show the selected Prometheus or VictoriaMetrics version on demand.
+- Show used and total CPU cores and memory alongside the existing percentages on hover, focus or tap.
+- Refresh the bundled Kubernetes support calendar during GitHub Actions builds.
+
 ## 1.3.0
 
 - Show only firing alerts at warning severity or higher across summaries, filters and details.

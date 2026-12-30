@@ -5,7 +5,7 @@
 [![Docker pulls](https://img.shields.io/docker/pulls/mardorz/rancher-monitoring-dashboard)](https://hub.docker.com/r/mardorz/rancher-monitoring-dashboard)
 [![License](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
 
-Compare CPU and memory usage, find unready nodes, and see which clusters have firing alerts. **Monitoring Dashboard** adds a single view to Rancher's global navigation. It discovers Prometheus and VictoriaMetrics across the clusters you can access, including new clusters as they appear.
+Compare CPU and memory usage, track Kubernetes support dates and open firing alerts across clusters. **Monitoring Dashboard** adds a single view to Rancher's global navigation. It discovers Prometheus and VictoriaMetrics across the clusters you can access, including new clusters as they appear.
 
 [Helm repository](https://mardorz.github.io/rancher-monitoring-dashboard/) · [Docker Hub](https://hub.docker.com/r/mardorz/rancher-monitoring-dashboard) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/MardorZ/rancher-monitoring-dashboard/releases)
 
@@ -44,7 +44,7 @@ For installations without access to GitHub Pages, the Docker catalog serves the 
 2. Paste the following value into **Catalog Image Reference**. Leave **Image Pull Secrets** empty for the public image.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.3.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.4.0
 ```
 
 3. Select **Load**. After the Helm repository becomes active, reload Rancher and open **Extensions → Available**.
@@ -71,11 +71,23 @@ If the rows do not fit, the view moves to the next page every 15 seconds. Use th
 
 | Column | Meaning |
 | --- | --- |
-| CPU and RAM | Non-idle CPU time over five minutes, averaged across cores, and the percentage of total RAM in use, calculated from available memory. Charts cover 1, 6 or 24 hours. |
+| Kubernetes | Sort by version or search for a release. Hover, focus or tap a badge to see the full version, support phase and days until or since end of life. |
+| Data source | Hover, focus or tap to see the selected service and the version it reports. |
+| CPU and RAM | Hover, focus or tap for used / total logical cores and memory. CPU measures non-idle time over five minutes. Used memory is total minus available RAM. Charts cover 1, 6 or 24 hours. |
 | Ready nodes | Ready nodes / total nodes. Expand a row to see pending pods and offline scrape targets. |
 | Pods | Running pods / total pod slots across all nodes. The limit uses allocatable pods per node, falling back to capacity where needed. It includes unready nodes. A missing limit stays blank. |
 | Network | ↓ received and ↑ transmitted per second, averaged over five minutes. Click the header to sort by combined throughput. |
-| Alerts | Firing instances at warning severity or higher, grouped by name and severity. Warning badges are amber. Higher severities are red. |
+| Alerts | Firing instances at warning severity or higher, grouped by name and severity. Expand a row and open **Firing alerts** using the adjacent link, or select an alert name to search for its rule. |
+
+### Kubernetes support
+
+The version comes from Rancher even for clusters without monitoring. Green indicates standard support, yellow marks maintenance mode and red marks end of life. Gray indicates an unknown schedule. The badge follows the [upstream Kubernetes schedule](https://kubernetes.io/releases/patch-releases/) for the minor release. A distribution's own support window may differ. The dates ship with the extension. The countdown updates at midnight UTC without contacting an external site. Upgrade the extension to pick up new schedules.
+
+### Metrics and alert links
+
+Capacity covers the same reporting cores and hosts used for each percentage. For example, 10% of 30 logical cores appears as **3 / 30 cores**. RAM uses GiB or MiB. Only hosts with both total and available memory samples contribute.
+
+Links open the selected Prometheus server or a matching vmalert service in a new tab through Rancher's service proxy. For VictoriaMetrics, a matching Alertmanager can serve as a fallback. Discovery looks in the same namespace and uses release labels where available. If no suitable target is found, the alert names stay visible as text. Proxy permissions, custom URL prefixes and the target UI's support for filters can affect these links.
 
 Network rates use Node Exporter counters on common Ethernet, Wi-Fi and InfiniBand interfaces. Bonds and teams provide a fallback when a node exposes no matching ports. Inter-node traffic contributes to both directions. Loopback and common container interfaces are excluded. Custom interface names may be missing.
 
@@ -88,6 +100,7 @@ Select a cluster name to inspect its data source and alerts. Use **Needs attenti
 The browser lists the clusters visible in the Rancher session on each refresh. It queries up to three clusters at a time and caches service discovery for five minutes. **Refresh** refreshes discovery immediately. The default polling interval is five minutes. Polling pauses on hidden tabs.
 
 - The extension recognizes common service names, labels and ports for Prometheus, VictoriaMetrics Single and VMSelect (tenant 0). It tries up to four candidates and uses the first reporting metrics. Service discovery ignores ExternalName aliases, agents and exporters.
+- Version lookups run on demand and are cached for five minutes. Prometheus reports its version via `/api/v1/status/buildinfo`. For VictoriaMetrics the dashboard reads `vm_app_version` from the selected process's own `/metrics` endpoint. If access or version data is missing, monitoring continues with the version marked unavailable.
 - The queries assume each backend reports on its own cluster. Shared backends can duplicate values. Node Exporter, kube-state-metrics and the ALERTS series provide different parts of the dashboard. Missing metrics remain blank.
 - Users need permission to list accessible clusters, list services and read the appropriate service proxies. No extra privileges are granted by the chart.
 

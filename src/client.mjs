@@ -1,7 +1,27 @@
 import { clusterPath, discover } from './discovery.mjs';
 import { snapshotQuery, historyQuery, unpack, unpackHistory } from './metrics.mjs';
 
-export async function readJson(path, signal) {
+// Read just enough of a VictoriaMetrics process's own exposition to identify it.
+// The Prometheus compatibility API can return a synthetic Prometheus version.
+export async function vmVersion(response) {
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let tail = '', bytes = 0;
+  try {
+    while (bytes < 4 * 1024 * 1024) {
+      const { value, done } = await reader.read();
+      bytes += value?.length || 0;
+      const lines = (tail + decoder.decode(value, {stream:!done})).split('\n');
+      if (!done) tail = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('vm_app_version{') || !/\bversion="(?:victoria-metrics|vmselect)-/.test(line)) continue;
+        return line.match(/\bshort_version="([^"]+)"/)?.[1];
+      }
+      if (done || tail.length > 65536) break;
+    }
+  } finally { await reader.cancel(); }
+}
+
+export async function readJson(path, signal, parse) {
   const local = new AbortController();
   const cancel = () => local.abort();
   const timer = setTimeout(cancel, 12000);
@@ -10,14 +30,14 @@ export async function readJson(path, signal) {
     signal?.throwIfAborted();
     const res = await fetch(path, {
       method: 'GET', signal: local.signal, credentials: 'same-origin', mode: 'same-origin',
-      cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' }
+      cache: 'no-store', redirect: 'error', headers: { Accept: parse ? 'text/plain' : 'application/json' }
     });
     if (!res.ok) {
       const error = new Error([401, 403].includes(res.status) ? 'Access denied' : 'HTTP ' + res.status);
       error.status = res.status;
       throw error;
     }
-    return await res.json();
+    return await (parse ? parse(res) : res.json());
   } catch (e) {
     if (e.status) throw e;
     throw new Error(local.signal.aborted ? 'Request timed out' : 'Invalid API response');
@@ -29,14 +49,29 @@ export async function readJson(path, signal) {
 
 // Work exclusively through the logged-in Rancher browser session.
 export function createClient(get = readJson) {
-  const cache = new Map(), history = new Map();
+  const cache = new Map(), history = new Map(), versions = new Map();
+  async function version(backend, signal) {
+    const key = backend.proxy;
+    const old = versions.get(key);
+    if (old && Date.now() - old.time < 300000) return old.value;
+    const value = (async () => {
+      const raw = backend.kind === 'prometheus'
+        ? (await get(backend.api + 'status/buildinfo', signal))?.data?.version
+        : await get(backend.proxy + 'metrics', signal, vmVersion);
+      if (typeof raw === 'string' && /^v?\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(raw)) return 'v' + raw.replace(/^v/, '');
+    })().catch(() => undefined);
+    versions.set(key, { value, time:Date.now() });
+    return value;
+  }
   async function clusters(signal) {
     const { data, pagination } = await get('/v1/management.cattle.io.clusters?limit=-1', signal);
     if (!Array.isArray(data) || pagination?.next) throw new Error('Incomplete cluster list');
     return data.map(c => {
       const id = c.metadata?.name || c.id;
       clusterPath(id);
-      return { id, name: c.spec?.displayName || c.name || id };
+      const version = c.status?.version;
+      const gitVersion = typeof version === 'string' ? version : typeof version?.gitVersion === 'string' ? version.gitVersion : undefined;
+      return { id, name: c.spec?.displayName || c.name || id, gitVersion };
     });
   }
   async function inspect(id, signal, force) {
@@ -97,7 +132,7 @@ export function createClient(get = readJson) {
       return { ...row, state: 'error', error: e.message };
     }
   }
-  return { clusters, read };
+  return { clusters, read, version };
 }
 
 export async function runPool(items, work, signal) {

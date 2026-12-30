@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { discover, clusterPath } from '../src/discovery.mjs';
-import { unpack, unpackHistory, formatRate, snapshotQuery } from '../src/metrics.mjs';
-import { createClient, runPool } from '../src/client.mjs';
+import { discover, clusterPath, alertUrl } from '../src/discovery.mjs';
+import { unpack, unpackHistory, formatRate, snapshotQuery, usage } from '../src/metrics.mjs';
+import { createClient, runPool, vmVersion } from '../src/client.mjs';
+import { support } from '../src/lifecycle.mjs';
+import { calendar } from '../scripts/support.mjs';
 
 const cluster = {id:'c-test',name:'Test'};
 const svc = (name,port,extra={},labels={},ns='telemetry') => ({
@@ -78,7 +80,82 @@ test('a new cluster appears when the list is refreshed',async()=>{
   const data=[{id:'local'}], client=createClient(async()=>({data}));
   assert.equal((await client.clusters()).length,1);
   data.push({metadata:{name:'c-new'},spec:{displayName:'Future'}});
-  assert.deepEqual((await client.clusters())[1],{id:'c-new',name:'Future'});
+  assert.deepEqual((await client.clusters())[1],{id:'c-new',name:'Future',gitVersion:undefined});
+});
+test('cluster version comes from Rancher even without a monitoring service',async()=>{
+  const c=createClient(async path=>path.endsWith('/services')?{items:[]}:{data:[{id:'local',status:{version:{gitVersion:'v1.36.4+rke2r1'}}}]});
+  const row=await c.read((await c.clusters())[0]);
+  assert.equal(row.state,'absent');
+  assert.equal(row.gitVersion,'v1.36.4+rke2r1');
+});
+test('support follows upstream minor dates at UTC boundaries, including distro builds',()=>{
+  const info=date=>support('v1.35.7+k3s1',date);
+  assert.equal(info('2026-12-27').phase,'standard');
+  assert.equal(info('2026-12-28').phase,'maintenance');
+  assert.equal(info('2027-02-27').number,'1.35.7');
+  assert.match(info('2027-02-27').detail,/1 day until end of life/);
+  assert.equal(info('2027-02-28').phase,'expired');
+  assert.match(info('2027-02-28').detail,/today/);
+  assert.match(info('2027-03-01').detail,/1 day past/);
+  assert.equal(support('v1.30.3-gke.101','2026-01-01').phase,'expired');
+  for(const v of ['v1.36.0-rc.2','99.0.0','invalid',undefined])assert.equal(support(v).phase,'unknown');
+});
+test('invalid upstream calendar entries cannot overwrite the bundled schedule',()=>{
+  const archive={branches:[{release:'1.2',endOfLifeDate:'2016-10-23'}]};
+  const active={release:'1.35',maintenanceModeStartDate:'2026-12-28',endOfLifeDate:'2027-02-28'};
+  const make=changes=>calendar(archive,{schedules:[{...active,...changes}]});
+  assert.equal(make({})['1.35'].maintenance,'2026-12-28');
+  assert.throws(()=>make({endOfLifeDate:'2027-02-29'}));
+  assert.throws(()=>make({release:'1.2'}));
+  assert.throws(()=>make({maintenanceModeStartDate:'2028-01-01'}));
+});
+test('absolute usage uses the same samples as the percentages',()=>{
+  const {metrics}=unpack(vector(value('cpu',10),value('cpuTotal',30),value('ram',37.5),value('ramTotal',64*2**30)));
+  assert.equal(usage(metrics,'cpu'),'3 / 30 cores');
+  assert.equal(usage(metrics,'ram'),'24 / 64 GiB');
+  assert.equal(usage({...metrics,cpu:0},'cpu'),'0 / 30 cores');
+  assert.equal(usage({...metrics,cpu:0.01},'cpu'),'<0.01 / 30 cores');
+  assert.equal(usage({cpu:50},'cpu'),null);
+  assert.equal(usage({ram:50,ramTotal:0},'ram'),null);
+  assert.match(snapshotQuery,/count\(max by\(instance,cpu\)/);
+  assert.match(snapshotQuery,/MemTotal_bytes\) and max by\(instance\) \(node_memory_MemAvailable_bytes/);
+});
+test('open alert rules in the same stack and escape the search parameter',()=>{
+  const alert={name:'Disk / A&B?#',severity:'warning'};
+  const [v,p]=discover('local',[vm,prom,svc('vmalert-stack',8080),svc('alertmanager',9093)]);
+  assert.equal(alertUrl(p.alertSource),p.proxy+'alerts?state=firing');
+  assert.equal(alertUrl(p.alertSource,alert),p.proxy+'alerts?state=firing&search=Disk%20%2F%20A%26B%3F%23');
+  assert.match(alertUrl(v.alertSource,alert),/http:vmalert-stack:web\/proxy\/vmalert\/alerts\?state=firing&search=Disk%20/);
+  const [other]=discover('local',[vm,svc('vmalert',8080,{},{},"other"),svc('alertmanager',9094),
+    svc('vmalert-other',8080,{type:'ExternalName'}),svc('alertmanager-exporter',9093)]);
+  assert.equal(alertUrl(other.alertSource),undefined);
+});
+test('Alertmanager fallback matches both name and original severity and avoids ambiguous stacks',()=>{
+  const am=svc('vmalertmanager-stack',9093,{ports:[{port:9094,name:'tcp-mesh'},{port:9093,name:'http'}]});
+  const [v]=discover('local',[vm,am]);
+  const link=alertUrl(v.alertSource,{name:'Node"Down',severity:'critical',rawSeverity:'Critical'});
+  assert.ok(link.includes('http:vmalertmanager-stack:http/proxy/#/alerts'));
+  assert.ok(decodeURIComponent(link).includes('{alertname="Node\\"Down",severity="Critical"}'));
+  const [mixed]=discover('local',[vm,am,svc('alertmanager-b',9093)]);
+  assert.equal(mixed.alertSource,undefined);
+});
+test('version lookup is cached, uses the selected backend and tolerates missing permissions',async()=>{
+  const [v,p]=discover('local',[vm,prom]);
+  const calls=[];
+  const c=createClient(async(path,signal,parse)=>{
+    calls.push(path);
+    if(parse) return parse(new Response('vm_app_version{version="victoria-metrics-123", short_version="v1.120.0"} 1\n'));
+    return {data:{version:'3.8.1'}};
+  });
+  assert.deepEqual(await Promise.all([c.version(p),c.version(p),c.version(v)]),['v3.8.1','v3.8.1','v1.120.0']);
+  assert.deepEqual(calls,[p.api+'status/buildinfo',v.proxy+'metrics']);
+  assert.equal(await createClient(async()=>{throw Error('403')}).version(p),undefined);
+  assert.equal(await vmVersion(new Response('vm_app_version{version="vmagent-123",short_version="v1.2.3"} 1')),undefined);
+  const stream=new ReadableStream({start(controller){
+    for (const text of ['# HELP\nvm_app_','version{short_version="v1.2.3",version="vmselect-123"} 1']) controller.enqueue(new TextEncoder().encode(text));
+    controller.close();
+  }});
+  assert.equal(await vmVersion(new Response(stream)),'v1.2.3');
 });
 test('service discovery does not request routing resources',async()=>{
   const requests=[];

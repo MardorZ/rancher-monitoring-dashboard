@@ -7,6 +7,14 @@ import { parse, compileScript } from '@vue/compiler-sfc';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const read = file => readFileSync(file, 'utf8');
 const run = (tool, args) => execFileSync(tool, args, { stdio:'inherit' });
+if (process.env.GITHUB_ACTIONS === 'true') {
+  try {
+    const { refreshSupport } = await import('./support.mjs');
+    await refreshSupport();
+  } catch (err) {
+    console.warn('::warning::Using bundled Kubernetes support dates. ' + err.message);
+  }
+}
 const metadata = JSON.parse(read('src/plugin.json'));
 const { name, version, description, rancher: { annotations } } = metadata;
 const id = name + '-' + version;
