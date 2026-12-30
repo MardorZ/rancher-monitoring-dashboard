@@ -1,0 +1,23 @@
+{
+  "name": "rancher-monitoring-dashboard",
+  "private": true,
+  "version": "1.0.1",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node tests/monitoring.test.mjs",
+    "test:browser": "node tests/browser.cjs"
+  },
+  "devDependencies": {
+    "@vue/compiler-sfc": "3.5.42",
+    "esbuild": "0.27.3",
+    "vue": "3.5.42",
+    "playwright": "1.62.1"
+  },
+  "license": "MIT",
+  "repository": "github:MardorZ/rancher-monitoring-dashboard",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24"
+  }
+}

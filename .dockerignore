@@ -1,0 +1,5 @@
+**
+!dist/
+dist/**
+!dist/catalog-amd64
+!dist/catalog-arm64

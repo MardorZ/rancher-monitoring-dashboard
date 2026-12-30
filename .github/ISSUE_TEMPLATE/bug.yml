@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a catalog, discovery or dashboard problem.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove tokens, kubeconfigs, private hostnames and real monitoring data. Use the private channel in SECURITY.md for vulnerabilities.
+  - type: input
+    id: versions
+    attributes:
+      label: Rancher version and catalog image tag
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options: [Catalog import, Prometheus, VictoriaMetrics, Grafana, Dashboard, Other]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Include expected and actual behavior. Use fictitious service names.
+    validations:
+      required: true
