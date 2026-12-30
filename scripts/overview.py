@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 API = "https://hub.docker.com/v2/"
 REPO = "mardorz/rancher-monitoring-dashboard"
@@ -24,7 +25,14 @@ fields = {
 current = hub("GET", "namespaces/" + REPO.replace("/", "/repositories/"))
 if any((current.get(k) or "").strip() != v.strip() for k, v in fields.items()):
     auth = hub("POST", "auth/token", {"identifier": "mardorz", "secret": os.environ["DOCKERHUB_TOKEN"]})
-    hub("PATCH", "repositories/" + REPO + "/", fields, auth["access_token"])
-    print("Docker Hub overview updated.")
+    try:
+        hub("PATCH", "repositories/" + REPO + "/", fields, auth["access_token"])
+    except HTTPError as exc:
+        if exc.code != 403:
+            raise
+        print("::warning::Docker Hub denied the metadata update. Sync docs/dockerhub.md "
+              "in the Hub editor. Image and Helm publication can continue with the current token.")
+    else:
+        print("Docker Hub overview updated.")
 else:
     print("Docker Hub overview already current.")

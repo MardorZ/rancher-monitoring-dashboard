@@ -64,6 +64,7 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: bash scripts/publish.sh
       - name: Sync the Docker Hub overview
+        continue-on-error: true
         if: steps.push.outputs.digest != ''
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
