@@ -11,8 +11,8 @@
   },
   "devDependencies": {
     "@vue/compiler-sfc": "3.5.48",
-    "esbuild": "0.27.3",
-    "playwright": "1.62.1",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1",
     "semver": "7.8.6",
     "vue": "3.5.48",
     "yaml": "2.9.1"
