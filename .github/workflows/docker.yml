@@ -45,7 +45,10 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm test
           pnpm build
-          python3 tests/pages_test.py
+          python3 -m venv "$RUNNER_TEMP/pages"
+          "$RUNNER_TEMP/pages/bin/python" -m pip install --only-binary=:all: PyYAML==6.0.3
+          "$RUNNER_TEMP/pages/bin/python" tests/pages_test.py
+          python3 tests/overview_test.py
           pnpm exec playwright install --only-shell chromium
           pnpm run test:browser
       - name: Build both architectures and smoke-test the catalog
@@ -62,12 +65,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: bash scripts/publish.sh
-      - name: Sync the Docker Hub overview
-        continue-on-error: true
-        if: steps.push.outputs.digest != ''
-        env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: python3 scripts/overview.py
       - name: Fetch and verify the published Helm and UI archives
         id: export
         if: steps.push.outputs.publish_release == 'true'
@@ -112,9 +109,11 @@ jobs:
           fi
           sha256sum --check SHA256SUMS
           target="$REVISION"
-          [[ "$target" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$target" == "$GITHUB_SHA" ]]
           cat > notes.md <<EOF
-          ## Rancher Monitoring Dashboard $VERSION
+          ## What's new
+
+          $(cat changes.md)
 
           ## Install with the Helm repository
 
@@ -134,8 +133,7 @@ jobs:
 
           Multi-platform image digest: \`$DIGEST\`
           EOF
-          # Preserve the original image revision on recovery. Reuse an existing
-          # tag only if it points to that same build. Avoid re-targeting the tag.
+          # Never move an existing tag or create a release for a different build.
           tag_sha=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
             --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
           if [[ -n "$tag_sha" ]]; then
@@ -147,8 +145,8 @@ jobs:
           gh release create "$tag" "${selection[@]}" --latest --notes-file notes.md \
             --title "Rancher Monitoring Dashboard $VERSION" image.txt SHA256SUMS ./*.tgz
 
-  repository:
-    name: Build the Helm repository from verified releases
+  image:
+    name: Verify the release and publish its numeric Docker tag
     needs: [catalog, release]
     if: >-
       !cancelled() && needs.catalog.result == 'success' &&
@@ -156,6 +154,49 @@ jobs:
       (needs.release.result == 'success' || needs.release.result == 'skipped') &&
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
       github.repository == 'MardorZ/rancher-monitoring-dashboard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Promote the checksummed release digest without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.catalog.outputs.version }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash scripts/tag-release.sh
+
+  overview:
+    name: Update and verify the Docker Hub overview
+    needs: image
+    if: >-
+      !cancelled() && needs.image.result == 'success' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      github.repository == 'MardorZ/rancher-monitoring-dashboard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/overview.py
+            docs/dockerhub.md
+          sparse-checkout-cone-mode: false
+      - name: Sync public descriptions
+        env:
+          DOCKERHUB_DESCRIPTION_TOKEN: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN }}
+        run: python3 -I scripts/overview.py
+
+  repository:
+    name: Build the Helm repository from verified releases
+    needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -167,10 +208,15 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
+      - name: Install the YAML parser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pages"
+          "$RUNNER_TEMP/pages/bin/python" -m pip install --only-binary=:all: PyYAML==6.0.3
       - name: Build the index and render every chart against its public endpoints
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/pages.py
+        run: |
+          "$RUNNER_TEMP/pages/bin/python" scripts/pages.py
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist/pages

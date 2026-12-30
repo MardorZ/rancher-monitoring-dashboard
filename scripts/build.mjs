@@ -12,7 +12,8 @@ const { name, version, description, rancher: { annotations } } = metadata;
 const id = name + '-' + version;
 if (!/^[a-z0-9-]+$/.test(name) || !/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid release identifier');
 const imageName = 'rancher-' + name;
-const endpoint = 'http://' + imageName + '-svc.cattle-ui-plugin-system.svc:8080/plugin/' + id;
+const catalog = 'http://' + imageName + '-svc.cattle-ui-plugin-system.svc:8080/plugin/';
+const endpoint = catalog + id;
 const root = 'dist/catalog';
 const plugin = root + '/plugin/' + id;
 const chart = 'dist/chart';
@@ -46,7 +47,9 @@ mkdirSync('dist/archive');
 cpSync(plugin, 'dist/archive/'+version, {recursive:true});
 run('tar',['-czf',root + '/plugin/' + id + '.tgz','-C','dist/archive',version]);
 cpSync('chart/templates',chart+'/templates',{recursive:true});
-const icon = 'data:image/svg+xml;base64,' + Buffer.from(read('src/icon.svg')).toString('base64');
+// Rancher fetches Chart.icon through a server-side HTTP proxy.
+cpSync('src/icon.png', root + '/plugin/icon.png');
+const icon = catalog + 'icon.png';
 const yaml = (obj,indent='') => Object.entries(obj).map(([k,v])=>indent+k+': '+JSON.stringify(v)+'\n').join('');
 writeFileSync(chart+'/Chart.yaml',yaml({apiVersion:'v2',type:'application',name,version,appVersion:version,description,icon})+
   'annotations:\n'+yaml({

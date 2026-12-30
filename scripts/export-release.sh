@@ -13,6 +13,8 @@ cid=$(docker run --rm -d --read-only --cap-drop=ALL --security-opt=no-new-privil
 trap 'docker stop --time 2 "$cid" >/dev/null' EXIT
 base="http://$(docker port "$cid" 8080/tcp | head -n1)"
 mkdir -p dist/release
+awk -v heading="## $version" '/^## / {active=($0==heading)} active && /^- /' CHANGELOG.md > dist/release/changes.md
+test -s dist/release/changes.md
 cd dist/release
 curl -fsS --retry 4 --retry-connrefused "$base/index.yaml" >/dev/null
 helm pull --repo "$base" monitoring-dashboard --version "$version"

@@ -17,14 +17,14 @@ export const snapshotQuery = aggregate({
 
 const number = v => typeof v === 'string' && v.trim() && Number.isFinite(+v) ? +v : null;
 export function unpack(data) {
-  if (data?.status !== 'success' || !Array.isArray(data.data?.result)) throw new Error('Ungültige Antwort der Monitoring-API');
+  if (data?.status !== 'success' || !Array.isArray(data.data?.result)) throw new Error('Invalid monitoring API response');
   const metrics = {}, alerts = [];
   for (const { metric, value } of data.data.result) {
     const key = metric?.md_stat;
     const v = number(value?.[1]);
     if (v == null) continue;
     if (key === 'alerts') {
-      alerts.push({ name: metric.alertname || 'Alarm', severity: metric.severity || '', count: v });
+      alerts.push({ name: metric.alertname || 'Alert', severity: metric.severity || '', count: v });
     } else if (['cpu', 'ram', 'ready', 'nodes', 'pods', 'pending', 'targets', 'down', 'alertSignal'].includes(key)) {
       metrics[key] = v;
     }
@@ -35,7 +35,7 @@ export function unpack(data) {
 }
 
 export function unpackHistory(response, start, step, count) {
-  if (response?.status !== 'success' || response.isPartial || !Array.isArray(response.data?.result)) throw new Error('Verlauf nicht verfügbar');
+  if (response?.status !== 'success' || response.isPartial || !Array.isArray(response.data?.result)) throw new Error('History unavailable');
   const history = {};
   for (const { metric, values } of response.data.result) {
     if (!['cpu', 'ram'].includes(metric?.md_stat)) continue;

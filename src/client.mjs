@@ -13,14 +13,14 @@ export async function readJson(path, signal) {
       cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' }
     });
     if (!res.ok) {
-      const error = new Error([401, 403].includes(res.status) ? 'Zugriff verweigert' : 'HTTP ' + res.status);
+      const error = new Error([401, 403].includes(res.status) ? 'Access denied' : 'HTTP ' + res.status);
       error.status = res.status;
       throw error;
     }
     return await res.json();
   } catch (e) {
     if (e.status) throw e;
-    throw new Error(local.signal.aborted ? 'Zeitüberschreitung' : 'Keine gültige API-Antwort');
+    throw new Error(local.signal.aborted ? 'Request timed out' : 'Invalid API response');
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);
@@ -32,7 +32,7 @@ export function createClient(get = readJson) {
   const cache = new Map(), history = new Map();
   async function clusters(signal) {
     const { data, pagination } = await get('/v1/management.cattle.io.clusters?limit=-1', signal);
-    if (!Array.isArray(data) || pagination?.next) throw new Error('Unvollständige Clusterliste');
+    if (!Array.isArray(data) || pagination?.next) throw new Error('Incomplete cluster list');
     return data.map(c => {
       const id = c.metadata?.name || c.id;
       clusterPath(id);
@@ -48,11 +48,11 @@ export function createClient(get = readJson) {
         const { items } = await get(base + '/apis/' + resource, signal);
         for (const service of services) {
           const href = routeFor(service, items || []);
-          if (href) return { ...service, href, source: 'HTTPS-Route' };
+          if (href) return { ...service, href, source: 'HTTPS route' };
         }
       } catch { /* Optional, use the service proxy below. */ }
     }
-    return { ...services[0], href: services[0].proxy, source: 'Rancher-Proxy' };
+    return { ...services[0], href: services[0].proxy, source: 'Rancher proxy' };
   }
 
   async function inspect(id, signal, force) {
@@ -60,7 +60,7 @@ export function createClient(get = readJson) {
     if (!force && old && Date.now() - old.time < 300000) return old;
     const base = clusterPath(id);
     const { items } = await get(base + '/api/v1/services', signal);
-    if (!Array.isArray(items)) throw new Error('Service-Liste fehlt');
+    if (!Array.isArray(items)) throw new Error('Missing service list');
     const { backends, grafanas } = discover(id, items);
     const grafana = await findGrafana(base, grafanas, signal);
     const result = { backends, grafana, time: Date.now() };

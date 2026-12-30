@@ -2,7 +2,7 @@
 
 See CPU, memory, node readiness, running pods and firing alerts across Rancher clusters on one page. Open each cluster's Grafana directly from the table. The dashboard discovers new clusters automatically and uses the signed-in user's existing access.
 
-[GitHub](https://github.com/MardorZ/rancher-monitoring-dashboard) · [Installation in German](https://github.com/MardorZ/rancher-monitoring-dashboard/blob/main/docs/README.de.md) · [Releases](https://github.com/MardorZ/rancher-monitoring-dashboard/releases) · [Report a bug](https://github.com/MardorZ/rancher-monitoring-dashboard/issues)
+[GitHub](https://github.com/MardorZ/rancher-monitoring-dashboard) · [Helm repository](https://mardorz.github.io/rancher-monitoring-dashboard/) · [Releases](https://github.com/MardorZ/rancher-monitoring-dashboard/releases) · [Report a bug](https://github.com/MardorZ/rancher-monitoring-dashboard/issues)
 
 ![Dashboard with sample clusters](https://raw.githubusercontent.com/MardorZ/rancher-monitoring-dashboard/main/docs/dashboard.png)
 
@@ -18,13 +18,13 @@ Once active, reload Rancher and install **Monitoring Dashboard** from **Extensio
 
 ## Alternative using this Docker image
 
-Tested with the Rancher 2.16 API. The dashboard interface is in German. The catalog supports Linux on AMD64 and ARM64.
+The catalog supports Linux on AMD64 and ARM64. Rancher Manager must support the v3 UI Extensions API.
 
 1. Open **Extensions → ⋮ → Catalogs → Import Extension Catalog**.
 2. Enter this public image reference. Leave image pull secrets empty.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.1.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.2.0
 ```
 
 3. Select **Load**. When the repository is ready, reload Rancher and open **Extensions → Available → Monitoring Dashboard → Install**.
@@ -34,7 +34,7 @@ docker.io/mardorz/rancher-monitoring-dashboard:1.1.0
 
 ## Tags and updates
 
-Use a numeric version like `1.1.0` for the Rancher import dialog. `latest` and `sha-<12 characters>` track main builds for testing. Keep the basename `rancher-monitoring-dashboard` when mirroring this catalog. Rancher uses it to construct the internal service address.
+Use the numeric tag from the [latest release](https://github.com/MardorZ/rancher-monitoring-dashboard/releases/latest) in the Rancher import dialog. `latest` and `sha-<12 characters>` track main builds for testing. Keep the basename `rancher-monitoring-dashboard` when mirroring this catalog. Rancher uses it to construct the internal service address.
 
 This image serves a Helm index and UI plugin files on port 8080 as a non-root user. Rancher loads the Vue extension into your browser. The browser queries Prometheus or VictoriaMetrics through Rancher. No cluster credentials, external database or telemetry service are included.
 

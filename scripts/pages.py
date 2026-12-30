@@ -11,10 +11,13 @@ import subprocess
 import tarfile
 import tempfile
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 SITE = DIST / "pages"
 BASE = "https://mardorz.github.io/rancher-monitoring-dashboard"
+ICON = BASE + "/icon.png"
 REPO = "MardorZ/rancher-monitoring-dashboard"
 CHART = "monitoring-dashboard"
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
@@ -81,11 +84,16 @@ def files(archive, prefix):
 def package(source, target, version):
     """Keep package bytes stable across Pages builds for the same version."""
     content = files(source, CHART)
-    old = f"http://rancher-{CHART}-svc.cattle-ui-plugin-system.svc:8080/plugin/{CHART}-{version}"
+    catalog = f"http://rancher-{CHART}-svc.cattle-ui-plugin-system.svc:8080/plugin/"
+    old = f"{catalog}{CHART}-{version}"
     new = f"{BASE}/extensions/{CHART}/{version}"
     values = content["values.yaml"].decode()
     require(values.count(old) == 2, "Both catalog endpoints must be present")
     content["values.yaml"] = values.replace(old, new).encode()
+    if version not in ("1.0.1", "1.1.0"):
+        meta = content["Chart.yaml"].decode()
+        require(yaml.safe_load(meta)["icon"] == catalog + "icon.png", "Invalid catalog icon URL")
+        content["Chart.yaml"] = meta.replace(catalog + "icon.png", ICON).encode()
     with target.open("wb") as stream, gzip.GzipFile(
         filename="", fileobj=stream, mode="wb", mtime=0
     ) as zipped, tarfile.open(fileobj=zipped, mode="w") as tgz:
@@ -120,7 +128,8 @@ def publish_version(version, chart, bundle):
 
 
 def build(versions):
-    current = json.loads((ROOT / "src/plugin.json").read_text())["version"]
+    metadata = json.loads((ROOT / "src/plugin.json").read_text())
+    current = metadata["version"]
     require(current in versions, f"Missing current version {current}")
     if SITE.exists():
         shutil.rmtree(SITE)
@@ -131,17 +140,28 @@ def build(versions):
         require(VERSION.fullmatch(version), "Invalid release version")
         publish_version(version, *versions[version])
     subprocess.run(["helm", "repo", "index", str(charts), "--url", BASE + "/charts"], check=True)
-    (charts / "index.yaml").rename(SITE / "index.yaml")
-    index = (SITE / "index.yaml").read_text()
-    for version in ordered:
+    generated = charts / "index.yaml"
+    index = yaml.safe_load(generated.read_text())
+    entries = index["entries"][CHART]
+    require([entry["version"] for entry in entries] == ordered, "Unexpected chart versions")
+    for entry in entries:
+        version = entry["version"]
         chart = charts / f"{CHART}-{version}.tgz"
-        require(f"{BASE}/charts/{chart.name}" in index and digest(chart) in index, "Incomplete index")
-    require(index.count("catalog.cattle.io/ui-component: plugins") == len(ordered),
-            "Missing extension annotations")
+        require(entry["urls"] == [f"{BASE}/charts/{chart.name}"] and digest(chart) == entry["digest"],
+                "Incomplete index")
+        require(entry["annotations"]["catalog.cattle.io/ui-component"] == "plugins",
+                "Missing extension annotations")
+        if version in ("1.0.1", "1.1.0"):
+            # Fix the catalog listing only. Retain the original archives and their digests.
+            entry.update(icon=ICON, description=metadata["description"])
+        require(entry.get("icon") == ICON, "Missing public chart icon")
+    (SITE / "index.yaml").write_text(yaml.safe_dump(index, sort_keys=False, allow_unicode=True))
+    generated.unlink()
     home = (ROOT / "pages/index.html").read_text()
     (SITE / "index.html").write_text(home.replace("@BASE@", BASE + "/").replace("@VERSION@", ordered[0]))
     shutil.copyfile(ROOT / "docs/dashboard.png", SITE / "dashboard.png")
     shutil.copyfile(ROOT / "src/icon.svg", SITE / "icon.svg")
+    shutil.copyfile(ROOT / "src/icon.png", SITE / "icon.png")
     print("Validated Helm repository for", ", ".join(ordered))
 
 

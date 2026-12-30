@@ -5,9 +5,9 @@
 [![Docker pulls](https://img.shields.io/docker/pulls/mardorz/rancher-monitoring-dashboard)](https://hub.docker.com/r/mardorz/rancher-monitoring-dashboard)
 [![License](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
 
-See which clusters need attention without switching between Rancher projects. This global Rancher UI extension discovers Prometheus, VictoriaMetrics and Grafana, then displays one row per cluster. The dashboard interface is in German.
+Compare CPU and memory usage, find unready nodes, and see which clusters have firing alerts. **Monitoring Dashboard** adds a single view to Rancher's global navigation. It discovers Prometheus, VictoriaMetrics and Grafana across the clusters you can access, including new clusters as they appear.
 
-[Deutsche Anleitung](docs/README.de.md) · [Docker Hub](https://hub.docker.com/r/mardorz/rancher-monitoring-dashboard) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/MardorZ/rancher-monitoring-dashboard/releases)
+[Helm repository](https://mardorz.github.io/rancher-monitoring-dashboard/) · [Docker Hub](https://hub.docker.com/r/mardorz/rancher-monitoring-dashboard) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/MardorZ/rancher-monitoring-dashboard/releases)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
@@ -16,7 +16,7 @@ See which clusters need attention without switching between Rancher projects. Th
 
 ## Install from the Helm repository
 
-For Rancher Manager 2.16+ in the 2.x series with the v3 Extensions API. The management cluster needs HTTPS access to `mardorz.github.io`. Use an account that can manage repositories and extensions.
+Use Rancher Manager with the v3 UI Extensions API and an account that can manage repositories and extensions. The management cluster needs HTTPS access to `mardorz.github.io`.
 
 1. Open the **local** cluster, go to **Apps → Repositories** and add an HTTP(S) Helm repository.
 2. Name it `monitoring-dashboard`. Paste this public URL and save. No credentials are required.
@@ -44,7 +44,7 @@ For installations without access to GitHub Pages, the Docker catalog serves the 
 2. Paste the following value into **Catalog Image Reference**. Leave **Image Pull Secrets** empty for the public image.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.1.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.2.0
 ```
 
 3. Select **Load**. After the Helm repository becomes active, reload Rancher and open **Extensions → Available**.
@@ -55,7 +55,6 @@ docker.io/mardorz/rancher-monitoring-dashboard:1.1.0
 
 ### Maintaining the Docker catalog
 
-- **From the original 1.0.0 catalog** — if the extension is installed, uninstall it before removing its old catalog. Import the new image above, then install the extension from the new repository. Both catalogs provide the same plugin name but use different Kubernetes services.
 - **Future releases** — update the catalog Deployment image to the published numeric tag, refresh its Helm repository and use the extension upgrade action. Keep the catalog service available while the extension is installed.
 - **Mirrors** — preserve the image basename `rancher-monitoring-dashboard`. The chart uses the service name Rancher derives from it. The standalone Helm chart requires the matching catalog service.
 - **Removal** — uninstall the extension in **Installed**, then remove its catalog if it is no longer needed.
@@ -64,16 +63,16 @@ docker.io/mardorz/rancher-monitoring-dashboard:1.1.0
 
 | Column | Meaning |
 | --- | --- |
-| CPU and RAM | Non-idle CPU time over five minutes, averaged across cores, and memory used relative to total RAM. Charts cover 1, 6 or 24 hours. |
+| CPU and RAM | Non-idle CPU time over five minutes, averaged across cores, and the percentage of total RAM in use, calculated from available memory. Charts cover 1, 6 or 24 hours. |
 | Nodes and pods | Ready / total nodes and running pods. Expand a row to see pending pods and offline scrape targets. |
 | Alerts | Firing instances grouped by alert name and severity. Watchdog and DeadMansSwitch are excluded. Alertmanager silences are not reflected. |
 | Grafana | Opens a matching HTTPS route or the Rancher service proxy. You can override it with an HTTPS address for the browser tab. |
 
-Select a cluster name to inspect its data source and alerts. Use **Auffällig** to filter for failed or partial queries, active alerts, unready nodes or offline scrape targets. An em dash means a value was unavailable. The totals cover all clusters with reported data, even when the table is filtered.
+Select a cluster name to inspect its data source and alerts. Use **Needs attention** to filter for failed or partial queries, active alerts, unready nodes or offline scrape targets. A dash means a value was unavailable. The totals cover all clusters with reported data, even when the table is filtered.
 
 ## Discovery and access
 
-The browser lists the clusters visible in the Rancher session on each refresh. It queries up to three clusters at a time and caches service discovery for five minutes. **Aktualisieren** refreshes discovery immediately. The default polling interval is one minute. Polling pauses on hidden tabs.
+The browser lists the clusters visible in the Rancher session on each refresh. It queries up to three clusters at a time and caches service discovery for five minutes. **Refresh** refreshes discovery immediately. The default polling interval is one minute. Polling pauses on hidden tabs.
 
 - The extension recognizes common service names, labels and ports for Prometheus, VictoriaMetrics Single and VMSelect (tenant 0). It tries up to four candidates and uses the first reporting metrics. Service discovery ignores ExternalName aliases, agents and exporters.
 - The queries assume each backend reports on its own cluster. Shared backends can duplicate values. Node Exporter, kube-state-metrics and the ALERTS series provide different parts of the dashboard. Missing metrics remain blank.
@@ -84,7 +83,7 @@ GitHub Pages serves the Helm index, chart archives and versioned UI files over H
 
 ## Builds and releases
 
-Pull requests run discovery tests, a Chromium dashboard test and a live local Helm smoke test. Each successful push to `main` publishes `latest` and `sha-<12 characters>` to Docker Hub. New version numbers also publish the numeric image tag and a GitHub release containing the matching chart, plugin archive, digest and checksums. Existing version tags are preserved.
+Pull requests run discovery tests, a Chromium dashboard test and a live local Helm smoke test. Each successful push to `main` publishes `latest` and `sha-<12 characters>` to Docker Hub. For a new version, the workflow creates a GitHub release with a chart, plugin archive, image digest and checksums. It assigns the numeric Docker tag to that exact image and verifies the digest. A separate job updates the Docker Hub overview and checks the public result.
 
 GitHub Actions rebuilds the public Helm repository from verified stable release archives, preserving older versions. The attached Docker chart and the Helm repository chart have different plugin endpoints. For image imports use a numeric tag. See [Contributing](CONTRIBUTING.md) to build locally or publish a release.
 

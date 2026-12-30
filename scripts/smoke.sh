@@ -12,6 +12,7 @@ cid="$(docker run --rm --pull=never --detach --read-only --cap-drop=ALL --securi
 trap 'docker stop --time 2 "$cid" >/dev/null' EXIT
 base="http://$(docker port "$cid" 8080/tcp | head -n1)"
 curl -fsS --retry 4 --retry-connrefused "$base/index.yaml" | cmp - dist/catalog/index.yaml
+curl -fsS "$base/plugin/icon.png" | cmp - src/icon.png
 helm pull --repo "$base" "$name" --version "$version" --destination dist/check
 helm template "$name" "dist/check/$id.tgz" -n cattle-ui-plugin-system > dist/check/uiplugin.yaml
 grep -Fq "http://rancher-$name-svc.cattle-ui-plugin-system.svc:8080/plugin/$id.tgz" dist/check/uiplugin.yaml

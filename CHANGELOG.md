@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Use English throughout the dashboard, catalog, documentation and examples.
+- Display the dashboard icon in Rancher with a PNG served by the Helm repository or the Docker catalog.
+- Remove the footer below the cluster table. Metric definitions are available in the guide.
+- Check compatibility through the Rancher UI Extensions API.
+- Automate GitHub releases, Docker image tagging and Docker Hub description updates with separate verification steps.
+
 ## 1.1.0
 
 - Add a [public Helm repository](https://mardorz.github.io/rancher-monitoring-dashboard/) with versioned UI files and automatic update discovery in Rancher.

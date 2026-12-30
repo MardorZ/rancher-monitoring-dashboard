@@ -2,7 +2,7 @@ const dns = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const byScore = (a, b) => b.score - a.score || a.key.localeCompare(b.key);
 
 export function clusterPath(id) {
-  if (!dns.test(id) || !id) throw new Error('Ungültige Cluster-ID');
+  if (!dns.test(id) || !id) throw new Error('Invalid cluster ID');
   return '/k8s/clusters/' + id;
 }
 
@@ -87,6 +87,6 @@ export function routeFor(service, routes) {
 
 export function customUrl(input) {
   const url = new URL(input);
-  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Bitte eine HTTPS-Adresse ohne Zugangsdaten eingeben.');
+  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Enter an HTTPS URL without credentials.');
   return url.href;
 }

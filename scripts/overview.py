@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -15,24 +16,39 @@ def hub(method, endpoint, payload=None, bearer=None):
         headers["Authorization"] = "Bearer " + bearer
     data = json.dumps(payload).encode() if payload else None
     with urlopen(Request(API + endpoint, data, headers, method=method), timeout=25) as response:
-        return json.load(response)
+        return json.loads(response.read() or b"{}")
 
 
-fields = {
-    "description": "Rancher UI extension for multi-cluster monitoring with Prometheus, VictoriaMetrics and Grafana.",
-    "full_description": Path("docs/dockerhub.md").read_text(encoding="utf-8"),
-}
-current = hub("GET", "namespaces/" + REPO.replace("/", "/repositories/"))
-if any((current.get(k) or "").strip() != v.strip() for k, v in fields.items()):
-    auth = hub("POST", "auth/token", {"identifier": "mardorz", "secret": os.environ["DOCKERHUB_TOKEN"]})
+def sync():
+    fields = {
+        "description": "Monitor Rancher clusters with Prometheus and VictoriaMetrics. Open Grafana from the dashboard.",
+        "full_description": Path("docs/dockerhub.md").read_text(encoding="utf-8"),
+    }
+
+    def up_to_date():
+        current = hub("GET", "namespaces/" + REPO.replace("/", "/repositories/"))
+        return all((current.get(k) or "").strip() == v.strip() for k, v in fields.items())
+
+    if up_to_date():
+        print("Docker Hub overview already current.")
+        return
+    token = os.environ.get("DOCKERHUB_DESCRIPTION_TOKEN")
+    if not token:
+        raise SystemExit("Set the DOCKERHUB_DESCRIPTION_TOKEN repository secret.")
     try:
+        auth = hub("POST", "auth/token", {"identifier": "mardorz", "secret": token})
         hub("PATCH", "repositories/" + REPO + "/", fields, auth["access_token"])
     except HTTPError as exc:
-        if exc.code != 403:
-            raise
-        print("::warning::Docker Hub denied the metadata update. Sync docs/dockerhub.md "
-              "in the Hub editor. Image and Helm publication can continue with the current token.")
-    else:
-        print("Docker Hub overview updated.")
-else:
-    print("Docker Hub overview already current.")
+        if exc.code in (401, 403):
+            raise SystemExit("Docker Hub rejected the description token. Check its repository management permissions.") from None
+        raise
+    for wait in (1, 3, 6, 12, 24):
+        time.sleep(wait)
+        if up_to_date():
+            print("Updated and verified the public Docker Hub description and overview.")
+            return
+    raise SystemExit("The public Docker Hub overview does not match the repository.")
+
+
+if __name__ == "__main__":
+    sync()

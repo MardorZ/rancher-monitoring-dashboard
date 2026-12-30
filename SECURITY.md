@@ -6,4 +6,9 @@ The extension runs with the signed-in Rancher user's access. Review extensions a
 
 The browser needs the list of accessible clusters, permission to list services and permission to read the relevant service proxies. Routing objects are optional. No service account or monitoring token is configured by the chart. The static server never queries the Kubernetes API.
 
-Only main builds in the upstream repository receive the Docker Hub secret. Pull requests run tests on synthetic data without deployment credentials. Rotate the dedicated read/write token in Docker Hub and replace the GitHub Actions secret if you suspect exposure.
+Pull requests run tests on synthetic data without deployment credentials. The upstream publishing workflow uses two separate GitHub Actions secrets on `main`.
+
+- `DOCKERHUB_TOKEN` grants read and write access for image publication.
+- `DOCKERHUB_DESCRIPTION_TOKEN` updates repository metadata. Docker Hub groups this permission with delete access for personal tokens. The workflow passes it only to the description step in a separate job. That step reads and updates the two description fields.
+
+Review changes to the publishing workflow and overview script carefully. If you suspect exposure, revoke the affected token in Docker Hub and replace the corresponding Actions secret.

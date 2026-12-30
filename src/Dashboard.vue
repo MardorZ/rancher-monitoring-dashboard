@@ -39,9 +39,9 @@ const interval = ref(60), hours = ref(1), filter = ref('all'), search = ref('');
 const sortKey = ref('default'), ascending = ref(true), open = ref('');
 const links = ref({}), editUrl = ref(''), linkError = ref('');
 let timer, controller, destroyed = false;
-const time = t => t ? new Date(t).toLocaleTimeString('de-DE') : '–';
-const fmt = v => v == null ? '–' : v.toLocaleString('de-DE');
-const pct = v => v == null ? '–' : v.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %';
+const time = t => t ? new Date(t).toLocaleTimeString('en-GB') : '–';
+const fmt = v => v == null ? '–' : v.toLocaleString('en-US');
+const pct = v => v == null ? '–' : v.toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%';
 const danger = r => r.state === 'error' || r.partial || r.metrics.firing > 0 || r.metrics.ready < r.metrics.nodes || r.metrics.down > 0;
 const live = computed(() => rows.value.filter(r => r.state === 'live'));
 const total = key => {
@@ -49,20 +49,20 @@ const total = key => {
   return values.length ? values.reduce((a,b) => a+b, 0) : null;
 };
 const tiles = computed(() => [
-  ['layers', 'Cluster mit Daten', live.value.length, rows.value.length],
-  ['nodes', 'Nodes bereit', total('ready'), total('nodes')],
-  ['pods', 'Pods in Betrieb', total('pods')],
-  ['alert', 'Aktive Alarme', total('firing')]
+  ['layers', 'Reporting clusters', live.value.length, rows.value.length],
+  ['nodes', 'Ready nodes', total('ready'), total('nodes')],
+  ['pods', 'Running pods', total('pods')],
+  ['alert', 'Firing alerts', total('firing')]
 ]);
 const href = r => links.value[r.id] || r.grafana?.href;
 const tabs = computed(() => [
-  ['all', 'Alle', () => true],
-  ['live', 'Mit Daten', r => r.state === 'live'],
-  ['attention', 'Auffällig', danger],
-  ['missing', 'Ohne Daten', r => ['error','absent','empty'].includes(r.state)],
+  ['all', 'All', () => true],
+  ['live', 'Reporting', r => r.state === 'live'],
+  ['attention', 'Needs attention', danger],
+  ['missing', 'No data', r => ['error','absent','empty'].includes(r.state)],
   ['grafana', 'Grafana', r => !!href(r)]
 ]);
-const columns = [['name','Cluster'],['backend','Datenquelle'],['cpu','CPU'],['ram','RAM'],['ready','Nodes bereit'],['pods','Pods'],['firing','Alarme']];
+const columns = [['name','Cluster'],['backend','Data source'],['cpu','CPU'],['ram','RAM'],['ready','Ready nodes'],['pods','Pods'],['firing','Alerts']];
 const rank = {live:0, error:1, empty:2, absent:3, loading:4};
 function sortBy(key) {
   ascending.value = sortKey.value === key ? !ascending.value : ['name','backend'].includes(key);
@@ -72,17 +72,17 @@ const visible = computed(() => {
   const q = search.value.toLowerCase().trim();
   const key = sortKey.value;
   const get = r => key === 'name' ? r.name : key === 'backend' ? r.backend?.label : r.metrics[key];
-  const byName = (a,b) => a.name.localeCompare(b.name, 'de', { numeric:true });
+  const byName = (a,b) => a.name.localeCompare(b.name, 'en', { numeric:true });
   return rows.value.filter(tabs.value.find(([k]) => k === filter.value)[2])
     .filter(r => [r.name,r.id,r.backend?.label,r.backend?.key].some(v => v?.toLowerCase().includes(q)))
     .sort((a,b) => {
       if (key === 'default') return rank[a.state]-rank[b.state] || byName(a,b);
       const x = get(a), y = get(b);
       if (x == null || y == null) return Number(x == null) - Number(y == null) || byName(a,b);
-      return (ascending.value ? 1 : -1) * (typeof x === 'string' ? x.localeCompare(y,'de',{numeric:true}) : x-y) || byName(a,b);
+      return (ascending.value ? 1 : -1) * (typeof x === 'string' ? x.localeCompare(y,'en',{numeric:true}) : x-y) || byName(a,b);
     });
 });
-const statuses = { loading:'Lädt …', absent:'Kein Dienst erkannt', empty:'Keine Messwerte', error:'Abfrage fehlgeschlagen' };
+const statuses = { loading:'Loading…', absent:'No service found', empty:'No metrics', error:'Query failed' };
 function toggle(r) {
   open.value = open.value === r.id ? '' : r.id;
   editUrl.value = links.value[r.id] || '';
@@ -98,7 +98,7 @@ function saveLink(id) {
       else sessionStorage.removeItem('md.grafana.' + id);
     } catch { /* use in-memory setting */ }
     linkError.value = '';
-  } catch { linkError.value = 'Bitte eine HTTPS-Adresse ohne Zugangsdaten eingeben.'; }
+  } catch { linkError.value = 'Enter an HTTPS URL without credentials.'; }
 }
 function plan() {
   clearTimeout(timer);
@@ -135,7 +135,7 @@ async function refresh(force = false) {
     if (!signal.aborted) {
       rows.value = [];
       last.value = null;
-      problem.value = 'Clusterliste konnte nicht geladen werden. ' + e.message;
+      problem.value = 'Could not load clusters. ' + e.message;
     }
   } finally { loading.value = false; plan(); }
 }
@@ -151,15 +151,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="md-board" lang="de" aria-label="Monitoring Dashboard">
+  <section class="md-board" lang="en" aria-label="Monitoring Dashboard">
     <div class="md-head">
       <h1>Monitoring Dashboard</h1>
       <div class="md-actions">
-        <span class="md-stamp" aria-live="polite">{{ loading ? 'Daten werden geladen …' : last ? 'Stand ' + time(last) : '' }}</span>
-        <select v-model.number="interval" aria-label="Automatische Aktualisierung">
-          <option value="0">Manuell</option><option value="30">Alle 30 Sek.</option><option value="60">Jede Minute</option><option value="300">Alle 5 Min.</option>
+        <span class="md-stamp" aria-live="polite">{{ loading ? 'Loading data…' : last ? 'Updated ' + time(last) : '' }}</span>
+        <select v-model.number="interval" aria-label="Auto-refresh">
+          <option value="0">Manual</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option><option value="300">Every 5 minutes</option>
         </select>
-        <button class="md-primary" :disabled="loading" @click="refresh(true)"><Icon name="refresh"/>Aktualisieren</button>
+        <button class="md-primary" :disabled="loading" @click="refresh(true)"><Icon name="refresh"/>Refresh</button>
       </div>
     </div>
 
@@ -176,16 +176,16 @@ onBeforeUnmount(() => {
           <button v-for="[key,label,match] in tabs" :key="key" :aria-pressed="filter === key" @click="filter = key">{{ label }} <span>{{ rows.filter(match).length }}</span></button>
         </div>
         <div class="md-actions">
-          <label class="md-search"><Icon name="search"/><input v-model="search" type="search" placeholder="Cluster suchen" aria-label="Cluster suchen"></label>
+          <label class="md-search"><Icon name="search"/><input v-model="search" type="search" placeholder="Search clusters" aria-label="Search clusters"></label>
           <label class="md-range"><Icon name="clock"/>
-            <select v-model.number="hours" aria-label="Zeitraum für CPU und RAM" :disabled="loading">
-              <option value="1">Letzte Stunde</option><option value="6">Letzte 6 Std.</option><option value="24">Letzte 24 Std.</option>
+            <select v-model.number="hours" aria-label="CPU and RAM history" :disabled="loading">
+              <option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24">Last 24 hours</option>
             </select>
           </label>
         </div>
       </div>
       <div class="md-wrap">
-        <table aria-label="Monitoring nach Cluster">
+        <table aria-label="Monitoring by cluster">
           <thead><tr>
             <th v-for="[key,label] in columns" :key="key" :aria-sort="sortKey === key ? (ascending ? 'ascending':'descending') : 'none'">
               <button @click="sortBy(key)">{{ label }}<Icon v-if="sortKey === key" name="sort" :class="{ 'md-down': !ascending }" :size="13"/></button>
@@ -198,18 +198,18 @@ onBeforeUnmount(() => {
                 <td><button class="md-cluster" :aria-expanded="open === r.id" :title="r.id + ' · Details'" @click="toggle(r)"><Icon name="chevron"/><span>{{ r.name }}</span></button></td>
                 <td>
                   <span v-if="r.state === 'live'" class="md-source" :class="{ 'md-vm': r.backend.kind !== 'prometheus' }" :title="r.backend.key">
-                    <i></i>{{ r.backend.label }} <b v-if="r.partial" title="Unvollständige Antwort">!</b>
+                    <i></i>{{ r.backend.label }} <b v-if="r.partial" title="Partial response">!</b>
                   </span>
                   <span v-else class="md-muted" :class="{'md-fail':r.state === 'error'}" :title="r.error">{{ r.error || statuses[r.state] }}</span>
                 </td>
                 <td v-for="k in ['cpu','ram']" :key="k">
-                  <div class="md-load" :class="['md-' + k, { 'md-hot':r.metrics[k] >= 90 }]" :title="r.historyUnavailable ? 'Verlauf nicht verfügbar' : 'Verlauf über ' + hours + ' h · Skala 0–100 %'">
+                  <div class="md-load" :class="['md-' + k, { 'md-hot':r.metrics[k] >= 90 }]" :title="r.historyUnavailable ? 'History unavailable' : 'Last ' + hours + (hours === 1 ? ' hour' : ' hours') + ' · 0–100%'">
                     <span>{{ pct(r.metrics[k]) }}</span><Spark :data="r.history[k]"/>
                   </div>
                 </td>
                 <td :class="{'md-fail':r.metrics.ready < r.metrics.nodes}">{{ fmt(r.metrics.ready) }}<span v-if="r.metrics.nodes != null" class="md-muted"> / {{ fmt(r.metrics.nodes) }}</span></td>
                 <td :title="'Pending: ' + fmt(r.metrics.pending)">{{ fmt(r.metrics.pods) }}</td>
-                <td><button v-if="r.metrics.firing > 0" class="md-badge" :aria-label="r.metrics.firing + ' Alarme für ' + r.name" @click="toggle(r)"><Icon name="alert" :size="14"/>{{ r.metrics.firing }}</button><span v-else>{{ fmt(r.metrics.firing) }}</span></td>
+                <td><button v-if="r.metrics.firing > 0" class="md-badge" :aria-label="r.metrics.firing + (r.metrics.firing === 1 ? ' firing alert for ' : ' firing alerts for ') + r.name" @click="toggle(r)"><Icon name="alert" :size="14"/>{{ r.metrics.firing }}</button><span v-else>{{ fmt(r.metrics.firing) }}</span></td>
                 <td><a v-if="href(r)" :href="href(r)" target="_blank" rel="noopener noreferrer" :title="href(r)">Grafana <Icon name="external" :size="14"/></a><span v-else class="md-muted">–</span></td>
               </tr>
               <tr v-if="open === r.id" class="md-details">
@@ -218,33 +218,32 @@ onBeforeUnmount(() => {
                     <h3>Cluster</h3>
                     <a :href="'/dashboard/c/' + r.id + '/explorer'" target="_blank" rel="noopener noreferrer">{{ r.id }} <Icon name="external" :size="14"/></a>
                     <p>{{ r.backend?.key || statuses[r.state] }}</p>
-                    <p v-if="r.sampled">Abgefragt um {{ time(r.sampled) }}</p>
-                    <p v-if="r.state === 'live'">Pending-Pods {{ fmt(r.metrics.pending) }} · Targets offline {{ fmt(r.metrics.down) }} / {{ fmt(r.metrics.targets) }}</p>
-                    <p v-if="r.partial || r.historyUnavailable || r.error" class="md-fail">{{ r.error || (r.partial ? 'Monitoring-Antwort unvollständig' : 'Verlauf nicht verfügbar') }}</p>
+                    <p v-if="r.sampled">Last queried at {{ time(r.sampled) }}</p>
+                    <p v-if="r.state === 'live'">Pending pods {{ fmt(r.metrics.pending) }} · Offline targets {{ fmt(r.metrics.down) }} / {{ fmt(r.metrics.targets) }}</p>
+                    <p v-if="r.partial || r.historyUnavailable || r.error" class="md-fail">{{ r.error || (r.partial ? 'Partial monitoring data' : 'History unavailable') }}</p>
                   </div>
                   <div>
-                    <h3>Aktive Alarme</h3>
+                    <h3>Firing alerts</h3>
                     <div v-for="a in r.alerts" :key="a.name + '/' + a.severity" class="md-alarm"><b>{{ a.count }} ×</b> {{ a.name }} <span>{{ a.severity }}</span></div>
-                    <p v-if="!r.alerts?.length">{{ r.metrics.firing === 0 ? 'Keine aktiven Alarme' : 'Keine ALERTS-Messwerte verfügbar' }}</p>
+                    <p v-if="!r.alerts?.length">{{ r.metrics.firing === 0 ? 'No firing alerts' : 'No ALERTS metrics available' }}</p>
                   </div>
                   <div>
-                    <h3>Grafana</h3><p>{{ links[r.id] ? 'Eigene Adresse' : r.grafana?.source || 'Kein Grafana-Dienst erkannt' }}</p>
+                    <h3>Grafana</h3><p>{{ links[r.id] ? 'Custom URL' : r.grafana?.source || 'No Grafana service found' }}</p>
                     <p v-if="href(r)" class="md-url">{{ href(r) }}</p>
                     <form @submit.prevent="saveLink(r.id)">
-                      <input v-model="editUrl" type="url" aria-label="Eigene Grafana-Adresse" placeholder="https://grafana.example.org">
-                      <button>Speichern</button>
+                      <input v-model="editUrl" type="url" aria-label="Custom Grafana URL" placeholder="https://grafana.example.org">
+                      <button>Save</button>
                     </form>
                     <p v-if="linkError" class="md-fail">{{ linkError }}</p>
-                    <p>Gilt für diesen Tab. Leer speichern setzt die Adresse zurück.</p>
+                    <p>Applies to this tab. Clear the URL and save to restore automatic discovery.</p>
                   </div>
                 </div></td>
               </tr>
             </template>
-            <tr v-if="!visible.length"><td class="md-empty" colspan="8">{{ loading ? 'Cluster werden geladen …' : rows.length ? 'Keine Treffer für diese Auswahl.' : 'Keine sichtbaren Cluster.' }}</td></tr>
+            <tr v-if="!visible.length"><td class="md-empty" colspan="8">{{ loading ? 'Loading clusters…' : rows.length ? 'No clusters match your filters.' : 'No clusters are visible.' }}</td></tr>
           </tbody>
         </table>
       </div>
-      <div class="md-note"><span>CPU über 5 Min. · RAM nach verfügbarem Speicher · Pods im Status Running · Alarme ohne Watchdog und DeadMansSwitch</span><span>– Keine Messwerte</span></div>
     </template>
   </section>
 </template>

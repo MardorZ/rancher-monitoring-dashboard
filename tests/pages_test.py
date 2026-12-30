@@ -59,6 +59,19 @@ class PagesTests(unittest.TestCase):
         self.assertIn(f'v{version}', home)
         self.assertIn(f'{pages.BASE}/charts/{archive}', (pages.SITE / 'index.yaml').read_text())
 
+    def test_chart_icons_are_fetchable_without_inline_data(self):
+        logo = (root / 'src/icon.png').read_bytes()
+        self.assertTrue(logo.startswith(b'\x89PNG\r\n\x1a\n'))
+        self.assertEqual((source / 'icon.png').read_bytes(), logo)
+        self.assertEqual((pages.SITE / 'icon.png').read_bytes(), logo)
+        for folder, icon in [(source / name, f'http://rancher-{name}-svc.cattle-ui-plugin-system.svc:8080/plugin/icon.png'),
+                             (pages.SITE / 'charts', pages.ICON)]:
+            meta = pages.yaml.safe_load(pages.files(folder / archive, name)['Chart.yaml'])
+            self.assertEqual(meta['icon'], icon)
+            self.assertEqual(meta['description'], json.loads((root / 'src/plugin.json').read_text())['description'])
+        index = pages.yaml.safe_load((pages.SITE / 'index.yaml').read_text())
+        self.assertEqual(index['entries'][name][0]['icon'], pages.ICON)
+
 
 if __name__ == '__main__':
     unittest.main()
