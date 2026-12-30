@@ -45,6 +45,8 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm test
           pnpm build
+          python3 scripts/pages.py --local
+          python3 tests/pages_test.py
           pnpm exec playwright install --only-shell chromium
           pnpm run test:browser
       - name: Build both architectures and smoke-test the catalog
@@ -114,13 +116,19 @@ jobs:
           cat > notes.md <<EOF
           ## Rancher Monitoring Dashboard $VERSION
 
-          Import this **Extension Catalog Image** in Rancher Manager 2.16 or later.
+          ## Install with the Helm repository
+
+          In the **local** cluster, add this HTTPS URL under **Apps → Repositories**. Wait until it is active, then choose **Extensions → Available → Monitoring Dashboard → Install**. Existing Helm installations can select **Upgrade** in **Installed** after Rancher refreshes the repository.
+
+          https://mardorz.github.io/rancher-monitoring-dashboard/
+
+          ## Alternative for Docker-based catalogs
 
           \`\`\`text
           docker.io/$image:$VERSION
           \`\`\`
 
-          Use **Extensions → Catalogs → Import Extension Catalog**. Once the Helm repository is active, reload Rancher and choose **Available → Monitoring Dashboard → Install**.
+          Use **Extensions → Catalogs → Import Extension Catalog**. The chart attached to this release targets the internal catalog service. Use the repository above for the chart with public HTTPS endpoints.
 
           Linux **amd64** and **arm64** · [Docker Hub](https://hub.docker.com/r/$image) · [Guide](https://github.com/$GH_REPO/blob/$tag/README.md) · [Changes](https://github.com/$GH_REPO/blob/$tag/CHANGELOG.md) · [Build log](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID)
 
@@ -128,3 +136,48 @@ jobs:
           EOF
           gh release create "$tag" --target "$target" --latest --notes-file notes.md \
             --title "Rancher Monitoring Dashboard $VERSION" image.txt SHA256SUMS ./*.tgz
+
+  repository:
+    name: Build the Helm repository from verified releases
+    needs: [catalog, release]
+    if: >-
+      !cancelled() && needs.catalog.result == 'success' &&
+      needs.catalog.outputs.digest != '' &&
+      (needs.release.result == 'success' || needs.release.result == 'skipped') &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      github.repository == 'MardorZ/rancher-monitoring-dashboard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.0
+      - name: Build the index and render every chart against its public endpoints
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/pages.py
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist/pages
+
+  pages:
+    name: Publish Helm charts and extension files
+    needs: repository
+    if: ${{ !cancelled() && needs.repository.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Helm repository
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

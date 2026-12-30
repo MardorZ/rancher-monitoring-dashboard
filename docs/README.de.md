@@ -4,10 +4,32 @@
 
 Eine globale Seite für die Cluster, die der angemeldete Benutzer in Rancher sehen darf. Getestet wurden die lesenden API-Abfragen mit Rancher 2.16.0 und das Vue-Frontend separat im Browser. Die Installation in einer laufenden Rancher-Instanz ist kein Teil dieser Tests.
 
-## Installation über den Extension-Katalog
+## Installation über das Helm-Repository
+
+Der Management-Cluster muss `mardorz.github.io` über HTTPS erreichen können. Für diese Variante ist kein Katalog-Deployment nötig.
+
+1. Im Cluster **local** unter **Apps → Repositories** ein HTTP(S)-Helm-Repository hinzufügen.
+2. Als Namen `monitoring-dashboard` eintragen. Diese URL ohne Zugangsdaten einfügen und speichern.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.0.1
+https://mardorz.github.io/rancher-monitoring-dashboard/
+```
+
+3. Auf **Active** warten und Rancher neu laden. Unter **Extensions → Available** die Karte **Monitoring Dashboard** aus dem Repository `monitoring-dashboard` wählen und **Install** anklicken.
+4. Nach dem Neuladen im globalen Menü **Monitoring Dashboard** öffnen.
+
+**Updates** erscheinen nach dem nächsten Abgleich unter **Extensions → Installed → Upgrade**. Für eine sofortige Prüfung beim Repository **⋮ → Refresh** auswählen und Rancher neu laden. Die Installation eines Updates bleibt eine bewusste Entscheidung.
+
+[Repository öffnen](https://mardorz.github.io/rancher-monitoring-dashboard/) · [Helm-Index](https://mardorz.github.io/rancher-monitoring-dashboard/index.yaml)
+
+### Einmaliger Wechsel vom Docker-Katalog
+
+Eine vorhandene Installation bleibt mit dem ursprünglichen Katalog verknüpft. Zuerst prüfen, ob das neue Repository aktiv ist. Dann die alte Extension unter **Installed** deinstallieren und den alten Docker-Katalog entfernen, wenn er nicht mehr gebraucht wird. Unter **Available** die Extension mit der Quelle `monitoring-dashboard` neu installieren. Solange beide Quellen vorhanden sind, können zwei Karten zu sehen sein. Der Wechsel betrifft nur die Rancher-Oberfläche.
+
+## Alternative für interne Registries
+
+```text
+docker.io/mardorz/rancher-monitoring-dashboard:1.1.0
 ```
 
 1. In Rancher **Extensions** öffnen. Über das Menü oben rechts **Catalogs** und dann **Import Extension Catalog** wählen.
@@ -24,10 +46,6 @@ Zum Entfernen erst die Extension unter **Installed** deinstallieren und anschlie
 Beim ersten Import kann Rancher den Helm-Index abrufen, bevor der Pod bereit ist. **Active** in der Katalogansicht bezieht sich auf das Deployment. Die Extension erscheint erst, wenn auch das Helm-Repository **Active** ist.
 
 Im Cluster **local** unter **Apps → Repositories** den Eintrag `rancher-monitoring-dashboard-charts` prüfen. Steht dort **Downloading** mit `connection refused`, den nächsten angekündigten Abruf abwarten oder über **⋮ → Refresh** einen neuen Abruf starten. Sobald das Repository **Active** ist, die Rancher-Seite neu laden und **Extensions → Available** erneut öffnen. Ein erneuter Import ist dafür nicht nötig.
-
-### Wechsel von Version 1.0.0
-
-Der frühere Katalog hieß `mardorz/ui-extension-monitoring-dashboard`. Falls die Extension dort installiert ist, zuerst unter **Installed** deinstallieren. Anschließend den alten Katalog entfernen und oben mit dem neuen Image beginnen. Beide Kataloge verwenden denselben Plugin-Namen, verweisen aber auf unterschiedliche Kubernetes-Services.
 
 ## Betrieb und Erkennung
 
@@ -61,7 +79,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 node tests/monitoring.test.mjs
 node scripts/build.mjs
 sh scripts/server.sh
-image=rancher-monitoring-dashboard:1.0.1
+image=rancher-monitoring-dashboard:1.1.0
 docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --sbom=false --load -t "$image" .
 sh scripts/smoke.sh "$image"
 ```
@@ -72,7 +90,7 @@ Der Browser-Test `node tests/browser.cjs` benötigt Headless Chromium. Er verwen
 
 ## Releases
 
-Der [Workflow](../.github/workflows/docker.yml) testet Pull Requests und veröffentlicht nach erfolgreichen Änderungen auf `main` die Docker-Tags `latest` und `sha-<12 Zeichen>`. Bei neuer Versionsnummer kommen ein nummerierter Tag und ein GitHub-Release hinzu. Bestehende Versionen bleiben unverändert.
+Der [Workflow](../.github/workflows/docker.yml) testet Pull Requests und veröffentlicht nach erfolgreichen Änderungen auf `main` die Docker-Tags `latest` und `sha-<12 Zeichen>`. Bei neuer Versionsnummer kommen ein nummerierter Tag und ein GitHub-Release hinzu. Aus den geprüften Archiven aller stabilen Releases erstellt die Action den Helm-Index und die öffentlichen Plugin-Endpunkte auf GitHub Pages. Die Charts dort verwenden HTTPS. Die den Releases direkt beigefügten Charts verweisen auf den internen Docker-Katalogdienst.
 
 ## Referenzen
 

@@ -10,6 +10,8 @@ You need Node.js 24, pnpm 11, Go 1.27, Helm, tar, curl and Docker with Buildx. F
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm test
 pnpm build
+python3 scripts/pages.py --local
+python3 tests/pages_test.py
 pnpm exec playwright install --only-shell chromium
 pnpm run test:browser
 sh scripts/server.sh
@@ -27,10 +29,16 @@ Use `linux/arm64` for the local Docker build on ARM64. The browser test intercep
 - `src/metrics.mjs` contains the PromQL expressions and result parsing.
 - `scripts/build.mjs` generates `dist/catalog`. The Go server embeds that directory in two static binaries.
 
+## GitHub Pages distribution
+
+The primary [Helm repository](https://mardorz.github.io/rancher-monitoring-dashboard/) is deployed through GitHub Pages using the Actions source. The build downloads every stable numeric release via the GitHub CLI and verifies its chart and plugin archive against `SHA256SUMS`. It repackages the chart with public HTTPS endpoints and preserves the exact plugin bytes in both compressed and individual forms. Keep those published releases and their assets available. A missing checksum or mismatched package stops deployment.
+
+Use `python3 scripts/pages.py --local` after a local build to test the current version. Run `python3 scripts/pages.py` with an authenticated GitHub CLI after publication to rebuild the complete site. The files are in `dist/pages`. Adjust `BASE`, `REPO` and workflow conditions before deploying a fork.
+
 ## Release from main
 
 1. Bump the numeric version in `src/plugin.json` and `package.json` together. Update the image references in both guides and `docs/dockerhub.md`. Add release notes to `CHANGELOG.md`.
-2. Run the tests and merge to main. The [workflow](.github/workflows/docker.yml) publishes only from the upstream repository. It uses a read/write Docker Hub token stored as `DOCKERHUB_TOKEN` and the job-scoped GitHub token. The release job alone can write repository contents.
+2. Run the tests and merge to main. The [workflow](.github/workflows/docker.yml) publishes only from the upstream repository. It uses a read/write Docker Hub token stored as `DOCKERHUB_TOKEN` and the job-scoped GitHub token. The release job alone can write repository contents. Only the final deployment job has Pages and OIDC write permissions.
 3. Check both architectures and the digest in the release. A re-run reuses the already published version rather than overwriting it. Start **Actions → Build and publish → Run workflow** on main to recover a missing release.
 
 Main builds also update `latest`, a short SHA tag and the Docker Hub overview. Use a numeric image tag in Rancher. When changing the image basename, also change the generated service endpoint and smoke test.

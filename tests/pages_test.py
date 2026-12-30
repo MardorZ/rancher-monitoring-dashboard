@@ -1,0 +1,54 @@
+"""Offline checks for the GitHub Pages distribution. Run after building the catalog."""
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+root = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('pages', root / 'scripts/pages.py')
+pages = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pages)
+version = json.loads((root / 'src/plugin.json').read_text())['version']
+name = pages.CHART
+source = root / 'dist/catalog/plugin'
+archive = f'{name}-{version}.tgz'
+
+
+class PagesTests(unittest.TestCase):
+    def test_exact_package_and_fallback_files(self):
+        public = pages.SITE / 'extensions' / name
+        self.assertEqual((public / f'{version}.tgz').read_bytes(), (source / archive).read_bytes())
+        for path, data in pages.files(source / archive, version).items():
+            self.assertEqual((public / version / path).read_bytes(), data)
+
+    def test_chart_is_stable_and_does_not_change_docker(self):
+        original = source / name / archive
+        expected = pages.SITE / 'charts' / archive
+        with tempfile.TemporaryDirectory() as tmp:
+            rebuilt = Path(tmp) / archive
+            pages.package(original, rebuilt, version)
+            self.assertEqual(expected.read_bytes(), rebuilt.read_bytes())
+        self.assertIn(b'.svc:8080', pages.files(original, name)['values.yaml'])
+        self.assertNotIn(b'.svc:8080', pages.files(expected, name)['values.yaml'])
+        self.assertIn(pages.BASE.encode(), pages.files(expected, name)['values.yaml'])
+
+    def test_bad_release_hash_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / archive).write_bytes(b'changed')
+            checksum = hashlib.sha256(b'original').hexdigest()
+            (folder / 'SHA256SUMS').write_text(f'{checksum}  ./{archive}\n')
+            with self.assertRaisesRegex(ValueError, 'Invalid checksum'):
+                pages.release_files(folder, version)
+
+    def test_homepage_and_index(self):
+        home = (pages.SITE / 'index.html').read_text()
+        self.assertIn(f'value="{pages.BASE}/"', home)
+        self.assertIn(f'v{version}', home)
+        self.assertIn(f'{pages.BASE}/charts/{archive}', (pages.SITE / 'index.yaml').read_text())
+
+
+if __name__ == '__main__':
+    unittest.main()
