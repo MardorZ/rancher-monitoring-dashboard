@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Show only firing alerts at warning severity or higher across summaries, filters and details.
+- Display running pods alongside the cluster pod limit and add sortable receive and transmit rates.
+- Add a fullscreen kiosk mode with larger text, automatic page rotation and pause controls.
+- Remove Grafana links and routing discovery. Show “No monitoring found” for clusters without a monitoring service.
+- Preserve bottom spacing when expanding a cluster and refresh every five minutes by default.
+
 ## 1.2.0
 
 - Use English throughout the dashboard, catalog, documentation and examples.

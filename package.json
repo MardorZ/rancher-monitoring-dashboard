@@ -1,7 +1,7 @@
 {
   "name": "rancher-monitoring-dashboard",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -20,5 +20,5 @@
   "engines": {
     "node": ">=24"
   },
-  "description": "A Rancher UI extension for multi-cluster monitoring with Prometheus, VictoriaMetrics and Grafana."
+  "description": "A Rancher UI extension for multi-cluster monitoring with Prometheus and VictoriaMetrics."
 }

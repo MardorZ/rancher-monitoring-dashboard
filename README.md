@@ -5,13 +5,13 @@
 [![Docker pulls](https://img.shields.io/docker/pulls/mardorz/rancher-monitoring-dashboard)](https://hub.docker.com/r/mardorz/rancher-monitoring-dashboard)
 [![License](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
 
-Compare CPU and memory usage, find unready nodes, and see which clusters have firing alerts. **Monitoring Dashboard** adds a single view to Rancher's global navigation. It discovers Prometheus, VictoriaMetrics and Grafana across the clusters you can access, including new clusters as they appear.
+Compare CPU and memory usage, find unready nodes, and see which clusters have firing alerts. **Monitoring Dashboard** adds a single view to Rancher's global navigation. It discovers Prometheus and VictoriaMetrics across the clusters you can access, including new clusters as they appear.
 
 [Helm repository](https://mardorz.github.io/rancher-monitoring-dashboard/) · [Docker Hub](https://hub.docker.com/r/mardorz/rancher-monitoring-dashboard) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/MardorZ/rancher-monitoring-dashboard/releases)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
-  <img src="docs/dashboard.png" alt="Example Rancher dashboard with CPU and RAM history, node readiness, running pods, firing alerts and Grafana links. All data is synthetic.">
+  <img src="docs/dashboard.png" alt="Example Rancher dashboard with CPU and RAM history, node readiness, pod capacity, network throughput and firing alerts. All data is synthetic.">
 </picture>
 
 ## Install from the Helm repository
@@ -44,7 +44,7 @@ For installations without access to GitHub Pages, the Docker catalog serves the 
 2. Paste the following value into **Catalog Image Reference**. Leave **Image Pull Secrets** empty for the public image.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.2.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.3.0
 ```
 
 3. Select **Load**. After the Helm repository becomes active, reload Rancher and open **Extensions → Available**.
@@ -59,25 +59,37 @@ docker.io/mardorz/rancher-monitoring-dashboard:1.2.0
 - **Mirrors** — preserve the image basename `rancher-monitoring-dashboard`. The chart uses the service name Rancher derives from it. The standalone Helm chart requires the matching catalog service.
 - **Removal** — uninstall the extension in **Installed**, then remove its catalog if it is no longer needed.
 
+## Kiosk mode
+
+Select **Kiosk** on a desktop or TV to fill the screen with a larger table. The dashboard keeps your filters and sort order. For a wall display, try **Reporting** to focus on clusters with metrics or **Needs attention** to follow active problems.
+
+If the rows do not fit, the view moves to the next page every 15 seconds. Use the arrows to change pages, pause rotation, or expand a cluster to keep it on screen. Select **Exit kiosk** or press **Esc** to return. When a browser blocks fullscreen, kiosk mode fills the current window.
+
+[Preview kiosk mode](docs/kiosk.png)
+
 ## What the dashboard shows
 
 | Column | Meaning |
 | --- | --- |
 | CPU and RAM | Non-idle CPU time over five minutes, averaged across cores, and the percentage of total RAM in use, calculated from available memory. Charts cover 1, 6 or 24 hours. |
-| Nodes and pods | Ready / total nodes and running pods. Expand a row to see pending pods and offline scrape targets. |
-| Alerts | Firing instances grouped by alert name and severity. Watchdog and DeadMansSwitch are excluded. Alertmanager silences are not reflected. |
-| Grafana | Opens a matching HTTPS route or the Rancher service proxy. You can override it with an HTTPS address for the browser tab. |
+| Ready nodes | Ready nodes / total nodes. Expand a row to see pending pods and offline scrape targets. |
+| Pods | Running pods / total pod slots across all nodes. The limit uses allocatable pods per node, falling back to capacity where needed. It includes unready nodes. A missing limit stays blank. |
+| Network | ↓ received and ↑ transmitted per second, averaged over five minutes. Click the header to sort by combined throughput. |
+| Alerts | Firing instances at warning severity or higher, grouped by name and severity. Warning badges are amber. Higher severities are red. |
+
+Network rates use Node Exporter counters on common Ethernet, Wi-Fi and InfiniBand interfaces. Bonds and teams provide a fallback when a node exposes no matching ports. Inter-node traffic contributes to both directions. Loopback and common container interfaces are excluded. Custom interface names may be missing.
+
+Recognized severity labels are `warning`, `warn`, `error`, `high`, `major`, `critical`, `crit`, `fatal`, `emergency`, `emerg` and `disaster` regardless of case. Other labels, unlabeled alerts, Watchdog and DeadMansSwitch are excluded. Alertmanager silences are not reflected. If the backend exposes no ALERTS series, the count is unknown.
 
 Select a cluster name to inspect its data source and alerts. Use **Needs attention** to filter for failed or partial queries, active alerts, unready nodes or offline scrape targets. A dash means a value was unavailable. The totals cover all clusters with reported data, even when the table is filtered.
 
 ## Discovery and access
 
-The browser lists the clusters visible in the Rancher session on each refresh. It queries up to three clusters at a time and caches service discovery for five minutes. **Refresh** refreshes discovery immediately. The default polling interval is one minute. Polling pauses on hidden tabs.
+The browser lists the clusters visible in the Rancher session on each refresh. It queries up to three clusters at a time and caches service discovery for five minutes. **Refresh** refreshes discovery immediately. The default polling interval is five minutes. Polling pauses on hidden tabs.
 
 - The extension recognizes common service names, labels and ports for Prometheus, VictoriaMetrics Single and VMSelect (tenant 0). It tries up to four candidates and uses the first reporting metrics. Service discovery ignores ExternalName aliases, agents and exporters.
 - The queries assume each backend reports on its own cluster. Shared backends can duplicate values. Node Exporter, kube-state-metrics and the ALERTS series provide different parts of the dashboard. Missing metrics remain blank.
-- Grafana discovery is independent of metric discovery. The extension supports Ingress, Traefik IngressRoute and Gateway API HTTPRoute. Grafana may still require sign-in.
-- Users need permission to list accessible clusters, list services and read the appropriate service proxies. Routing resource access is optional. No extra privileges are granted by the chart.
+- Users need permission to list accessible clusters, list services and read the appropriate service proxies. No extra privileges are granted by the chart.
 
 GitHub Pages serves the Helm index, chart archives and versioned UI files over HTTPS. The optional Docker catalog serves the same UI files on port 8080 as a non-root user. The Vue extension sends read-only requests through the user's existing Rancher session. There are no embedded credentials, external analytics or per-cluster deployments. See [Security](SECURITY.md).
 

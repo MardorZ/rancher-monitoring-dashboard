@@ -21,7 +21,7 @@ def hub(method, endpoint, payload=None, bearer=None):
 
 def sync():
     fields = {
-        "description": "Monitor Rancher clusters with Prometheus and VictoriaMetrics. Open Grafana from the dashboard.",
+        "description": "Monitor Rancher clusters with Prometheus and VictoriaMetrics in one dashboard with kiosk mode.",
         "full_description": Path("docs/dockerhub.md").read_text(encoding="utf-8"),
     }
 

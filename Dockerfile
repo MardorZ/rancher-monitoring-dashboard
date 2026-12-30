@@ -3,7 +3,7 @@ ARG TARGETARCH
 ARG VERSION
 ARG REVISION
 LABEL org.opencontainers.image.title="Rancher Monitoring Dashboard" \
-      org.opencontainers.image.description="Rancher UI extension catalog for multi-cluster Prometheus, VictoriaMetrics and Grafana." \
+      org.opencontainers.image.description="Rancher UI extension catalog for multi-cluster monitoring with Prometheus and VictoriaMetrics." \
       org.opencontainers.image.source="https://github.com/MardorZ/rancher-monitoring-dashboard" \
       org.opencontainers.image.url="https://hub.docker.com/r/mardorz/rancher-monitoring-dashboard" \
       org.opencontainers.image.licenses="MIT" \

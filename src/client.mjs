@@ -1,4 +1,4 @@
-import { clusterPath, discover, routeFor } from './discovery.mjs';
+import { clusterPath, discover } from './discovery.mjs';
 import { snapshotQuery, historyQuery, unpack, unpackHistory } from './metrics.mjs';
 
 export async function readJson(path, signal) {
@@ -39,31 +39,13 @@ export function createClient(get = readJson) {
       return { id, name: c.spec?.displayName || c.name || id };
     });
   }
-  async function findGrafana(base, services, signal) {
-    if (!services.length) return null;
-    // Query only routing resources we can read. A missing CRD is normal.
-    for (const resource of ['networking.k8s.io/v1/ingresses','traefik.io/v1alpha1/ingressroutes','gateway.networking.k8s.io/v1/httproutes']) {
-      signal?.throwIfAborted();
-      try {
-        const { items } = await get(base + '/apis/' + resource, signal);
-        for (const service of services) {
-          const href = routeFor(service, items || []);
-          if (href) return { ...service, href, source: 'HTTPS route' };
-        }
-      } catch { /* Optional, use the service proxy below. */ }
-    }
-    return { ...services[0], href: services[0].proxy, source: 'Rancher proxy' };
-  }
-
   async function inspect(id, signal, force) {
     const old = cache.get(id);
     if (!force && old && Date.now() - old.time < 300000) return old;
     const base = clusterPath(id);
     const { items } = await get(base + '/api/v1/services', signal);
     if (!Array.isArray(items)) throw new Error('Missing service list');
-    const { backends, grafanas } = discover(id, items);
-    const grafana = await findGrafana(base, grafanas, signal);
-    const result = { backends, grafana, time: Date.now() };
+    const result = { backends: discover(id, items), time: Date.now() };
     cache.set(id, result);
     return result;
   }
@@ -86,8 +68,7 @@ export function createClient(get = readJson) {
     const { id } = cluster;
     const row = { ...cluster, metrics: {}, alerts: [], history: {} };
     try {
-      const { backends, grafana } = await inspect(id, signal, force);
-      row.grafana = grafana;
+      const { backends } = await inspect(id, signal, force);
       if (!backends.length) return { ...row, state: 'absent' };
       let issue, empty;
       const query = new URLSearchParams({ query: snapshotQuery, timeout: '10s' });

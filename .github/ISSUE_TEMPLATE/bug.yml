@@ -16,7 +16,7 @@ body:
     id: area
     attributes:
       label: Affected area
-      options: [Catalog import, Prometheus, VictoriaMetrics, Grafana, Dashboard, Other]
+      options: [Catalog import, Prometheus, VictoriaMetrics, Kiosk, Dashboard, Other]
   - type: textarea
     id: steps
     attributes:

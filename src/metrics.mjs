@@ -2,6 +2,18 @@
 const cpu = '100 * (1 - avg(max by(instance,cpu) (rate(node_cpu_seconds_total{mode="idle"}[5m]))))';
 const ram = '100 * (1 - sum(max by(instance) (node_memory_MemAvailable_bytes)) / sum(max by(instance) (node_memory_MemTotal_bytes)))';
 const nodes = 'max by(node) (kube_node_status_condition{condition="Ready",status="true"})';
+// Fall back to the reported capacity only on nodes without an allocatable series.
+const podSlots = 'max by(node) (kube_node_status_allocatable{resource="pods"}) or max by(node) (kube_node_status_capacity{resource="pods"})';
+// Count common host interfaces once per instance. Use a bond/team only if no
+// physical ports are exported for that instance. Ignore CNI, VLAN and loopback.
+function traffic(direction) {
+  const rates = devices => 'max by(instance,device) (rate(node_network_' + direction +
+    '_bytes_total{device=~"' + devices + '"}[5m]))';
+  const ports = rates('eth[0-9]+|en[a-zA-Z0-9_]+|em[0-9]+|p[0-9]+p[0-9]+|ib[0-9]+|wl[a-zA-Z0-9_]+');
+  return 'sum(' + ports + ' or on(instance) ' + rates('(bond|team)[0-9]+') + ')';
+}
+const levels = { warning:1, warn:1, error:2, high:2, major:2, critical:3, crit:3, fatal:3, emergency:3, emerg:3, disaster:3 };
+const severities = Object.keys(levels).join('|');
 const aggregate = expressions => Object.entries(expressions)
   .map(([key, expr]) => 'label_replace((' + expr + '),"md_stat","' + key + '","","")').join(' or ');
 export const historyQuery = aggregate({ cpu, ram });
@@ -9,9 +21,11 @@ export const snapshotQuery = aggregate({
   cpu, ram,
   ready: 'sum(' + nodes + ')', nodes: 'count(' + nodes + ')',
   pods: 'sum(max by(namespace,pod) (kube_pod_status_phase{phase="Running"}))',
+  podLimit: 'sum(' + podSlots + ')', limitNodes: 'count(' + podSlots + ')',
+  rx: traffic('receive'), tx: traffic('transmit'),
   pending: 'sum(max by(namespace,pod) (kube_pod_status_phase{phase="Pending"}))',
   targets: 'count(up)', down: 'count(up) - sum(up)',
-  alerts: 'count by(alertname,severity) (ALERTS{alertstate="firing",alertname!~"Watchdog|DeadMansSwitch"})',
+  alerts: 'count by(alertname,severity) (ALERTS{alertstate="firing",severity=~"(?i)(' + severities + ')",alertname!~"Watchdog|DeadMansSwitch"})',
   alertSignal: 'count(ALERTS)'
 });
 
@@ -24,13 +38,20 @@ export function unpack(data) {
     const v = number(value?.[1]);
     if (v == null) continue;
     if (key === 'alerts') {
-      alerts.push({ name: metric.alertname || 'Alert', severity: metric.severity || '', count: v });
-    } else if (['cpu', 'ram', 'ready', 'nodes', 'pods', 'pending', 'targets', 'down', 'alertSignal'].includes(key)) {
+      const severity = String(metric.severity || '').toLowerCase();
+      if (Object.hasOwn(levels, severity) && !['Watchdog', 'DeadMansSwitch'].includes(metric.alertname) && v > 0) {
+        alerts.push({ name: metric.alertname || 'Alert', severity, count: v, level: levels[severity] });
+      }
+    } else if (['cpu', 'ram', 'ready', 'nodes', 'pods', 'podLimit', 'limitNodes', 'rx', 'tx', 'pending', 'targets', 'down', 'alertSignal'].includes(key)) {
       metrics[key] = v;
     }
   }
+  if (metrics.limitNodes != null && metrics.nodes != null && metrics.limitNodes !== metrics.nodes) {
+    delete metrics.podLimit;
+  }
+  if (metrics.rx != null || metrics.tx != null) metrics.network = (metrics.rx ?? 0) + (metrics.tx ?? 0);
   if (metrics.alertSignal != null || alerts.length) metrics.firing = alerts.reduce((n, a) => n + a.count, 0);
-  alerts.sort((a, b) => Number(b.severity === 'critical') - Number(a.severity === 'critical') || b.count - a.count);
+  alerts.sort((a, b) => b.level - a.level || b.count - a.count);
   return { metrics, alerts, partial: !!(data.isPartial || data.warnings?.length) };
 }
 
@@ -47,4 +68,13 @@ export function unpackHistory(response, start, step, count) {
     history[metric.md_stat] = line;
   }
   return history;
+}
+
+export function formatRate(value) {
+  if (!Number.isFinite(value) || value < 0) return '–';
+  const units = ['B/s', 'kB/s', 'MB/s', 'GB/s', 'TB/s'];
+  let i = 0;
+  while (value >= 999.5 && i < units.length - 1) { value /= 1000; i++; }
+  const digits = value < 10 && i ? 1 : 0;
+  return (value > 0 && value < 1 && !i ? '<1' : value.toFixed(digits)) + ' ' + units[i];
 }

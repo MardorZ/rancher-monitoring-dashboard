@@ -1,7 +1,7 @@
 {
   "name": "monitoring-dashboard",
-  "version": "1.2.0",
-  "description": "Monitor all your clusters with Prometheus, VictoriaMetrics and Grafana.",
+  "version": "1.3.0",
+  "description": "Monitor all your clusters with Prometheus and VictoriaMetrics.",
   "rancher": {
     "annotations": {
       "catalog.cattle.io/display-name": "Monitoring Dashboard",

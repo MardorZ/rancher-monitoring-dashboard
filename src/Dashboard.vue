@@ -1,9 +1,14 @@
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, h } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue';
 import { createClient, runPool } from './client.mjs';
-import { customUrl } from './discovery.mjs';
+import { formatRate } from './metrics.mjs';
+import { useKiosk } from './kiosk.mjs';
 
 const paths = {
+  tv: 'M3 4h18v13H3z M8 21h8M12 17v4',
+  exit: 'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6',
+  pause: 'M8 5v14M16 5v14',
+  play: 'M6 4v16l13-8z',
   layers: 'M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5',
   nodes: 'M3 4h18v6H3z M3 14h18v6H3z M6 7h1m-1 10h1',
   pods: 'm12 2 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
@@ -35,9 +40,8 @@ const Spark = ({ data }) => {
 
 const client = createClient();
 const rows = ref([]), loading = ref(false), last = ref(null), problem = ref('');
-const interval = ref(60), hours = ref(1), filter = ref('all'), search = ref('');
+const interval = ref(300), hours = ref(1), filter = ref('all'), search = ref('');
 const sortKey = ref('default'), ascending = ref(true), open = ref('');
-const links = ref({}), editUrl = ref(''), linkError = ref('');
 let timer, controller, destroyed = false;
 const time = t => t ? new Date(t).toLocaleTimeString('en-GB') : '–';
 const fmt = v => v == null ? '–' : v.toLocaleString('en-US');
@@ -48,21 +52,29 @@ const total = key => {
   const values = live.value.map(r => r.metrics[key]).filter(Number.isFinite);
   return values.length ? values.reduce((a,b) => a+b, 0) : null;
 };
+const podLimit = computed(() => {
+  const reporting = live.value.filter(r => Number.isFinite(r.metrics.pods));
+  if (!reporting.length || reporting.some(r => !Number.isFinite(r.metrics.podLimit))) return null;
+  return reporting.reduce((sum,r) => sum + r.metrics.podLimit, 0);
+});
 const tiles = computed(() => [
   ['layers', 'Reporting clusters', live.value.length, rows.value.length],
   ['nodes', 'Ready nodes', total('ready'), total('nodes')],
-  ['pods', 'Running pods', total('pods')],
+  ['pods', 'Running pods', total('pods'), podLimit.value],
   ['alert', 'Firing alerts', total('firing')]
 ]);
-const href = r => links.value[r.id] || r.grafana?.href;
 const tabs = computed(() => [
   ['all', 'All', () => true],
   ['live', 'Reporting', r => r.state === 'live'],
   ['attention', 'Needs attention', danger],
-  ['missing', 'No data', r => ['error','absent','empty'].includes(r.state)],
-  ['grafana', 'Grafana', r => !!href(r)]
+  ['missing', 'No data', r => ['error','absent','empty'].includes(r.state)]
 ]);
-const columns = [['name','Cluster'],['backend','Data source'],['cpu','CPU'],['ram','RAM'],['ready','Ready nodes'],['pods','Pods'],['firing','Alerts']];
+const columns = [['name','Cluster'],['backend','Data source'],['cpu','CPU'],['ram','RAM'],['ready','Ready nodes'],['pods','Pods'],['network','Network'],['firing','Alerts']];
+const hints = {
+  pods:'Running pods / total pod slots across nodes',
+  network:'Receive ↓ and transmit ↑ per second over 5 minutes. Sort by combined traffic.',
+  firing:'Firing alerts at warning severity or higher'
+};
 const rank = {live:0, error:1, empty:2, absent:3, loading:4};
 function sortBy(key) {
   ascending.value = sortKey.value === key ? !ascending.value : ['name','backend'].includes(key);
@@ -82,23 +94,12 @@ const visible = computed(() => {
       return (ascending.value ? 1 : -1) * (typeof x === 'string' ? x.localeCompare(y,'en',{numeric:true}) : x-y) || byName(a,b);
     });
 });
-const statuses = { loading:'Loading…', absent:'No service found', empty:'No metrics', error:'Query failed' };
+const { board, space, kiosk, paused, page, pageCount, displayed, enter, leave, move } = useKiosk(visible, open);
+const scope = computed(() => [filter.value !== 'all' && tabs.value.find(t => t[0] === filter.value)[1], search.value.trim()].filter(Boolean).join(' · '));
+const statuses = { loading:'Loading…', absent:'No monitoring found', empty:'No metrics', error:'Query failed' };
 function toggle(r) {
   open.value = open.value === r.id ? '' : r.id;
-  editUrl.value = links.value[r.id] || '';
-  linkError.value = '';
-}
-function saveLink(id) {
-  try {
-    const dest = editUrl.value.trim() ? customUrl(editUrl.value.trim()) : '';
-    if (dest) links.value[id] = dest;
-    else delete links.value[id];
-    try {
-      if (dest) sessionStorage.setItem('md.grafana.' + id, dest);
-      else sessionStorage.removeItem('md.grafana.' + id);
-    } catch { /* use in-memory setting */ }
-    linkError.value = '';
-  } catch { linkError.value = 'Enter an HTTPS URL without credentials.'; }
+  if (open.value) nextTick(() => board.value?.querySelector('.md-details')?.scrollIntoView({ block:'nearest' }));
 }
 function plan() {
   clearTimeout(timer);
@@ -119,13 +120,8 @@ async function refresh(force = false) {
     const clusters = await client.clusters(signal);
     if (signal.aborted) return;
     const previous = new Map(rows.value.map(r => [r.id, r]));
-    rows.value = clusters.map(c => {
-      try {
-        const saved = sessionStorage.getItem('md.grafana.' + c.id);
-        if (saved) links.value[c.id] = customUrl(saved);
-      } catch { /* storage unavailable */ }
-      return { state: 'loading', metrics: {}, history: {}, ...previous.get(c.id), ...c };
-    });
+    if (open.value && !clusters.some(c => c.id === open.value)) open.value = '';
+    rows.value = clusters.map(c => ({ state:'loading', metrics:{}, history:{}, ...previous.get(c.id), ...c }));
     await runPool(clusters.map((c,i) => [c,i]), async ([c,i]) => {
       const row = await client.read(c, { signal, hours: hours.value, force });
       if (!signal.aborted) rows.value[i] = row;
@@ -151,15 +147,29 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="md-board" lang="en" aria-label="Monitoring Dashboard">
+  <section ref="board" class="md-board" :class="{ 'md-kiosk':kiosk }" lang="en" aria-label="Monitoring Dashboard">
     <div class="md-head">
-      <h1>Monitoring Dashboard</h1>
+      <div class="md-actions">
+        <h1>Monitoring Dashboard</h1>
+        <span v-if="kiosk && scope" class="md-scope">{{ scope }}</span>
+      </div>
       <div class="md-actions">
         <span class="md-stamp" aria-live="polite">{{ loading ? 'Loading data…' : last ? 'Updated ' + time(last) : '' }}</span>
-        <select v-model.number="interval" aria-label="Auto-refresh">
+        <div v-if="kiosk && pageCount > 1" class="md-pager">
+          <button aria-label="Previous page" @click="move(-1)"><Icon class="md-prev" name="chevron"/></button>
+          <span>{{ page + 1 }} / {{ pageCount }}</span>
+          <button aria-label="Next page" @click="move(1)"><Icon name="chevron"/></button>
+          <button :disabled="!!open" :aria-label="paused ? 'Resume rotation' : 'Pause rotation'" @click="paused = !paused">
+            <Icon :name="paused || open ? 'play' : 'pause'"/>
+          </button>
+        </div>
+        <select v-if="!kiosk" v-model.number="interval" aria-label="Auto-refresh">
           <option value="0">Manual</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option><option value="300">Every 5 minutes</option>
         </select>
-        <button class="md-primary" :disabled="loading" @click="refresh(true)"><Icon name="refresh"/>Refresh</button>
+        <button class="md-kiosk-toggle" :aria-pressed="kiosk" :title="kiosk ? 'Exit kiosk (Esc)' : 'Show the filtered view in fullscreen'" @click="kiosk ? leave() : enter()">
+          <Icon :name="kiosk ? 'exit' : 'tv'"/>{{ kiosk ? 'Exit kiosk' : 'Kiosk' }}
+        </button>
+        <button v-if="!kiosk" class="md-primary" :disabled="loading" @click="refresh(true)"><Icon name="refresh"/>Refresh</button>
       </div>
     </div>
 
@@ -171,7 +181,7 @@ onBeforeUnmount(() => {
           <div><span class="md-caption">{{ label }}</span><div class="md-amt">{{ fmt(value) }}<span v-if="max != null"> / {{ fmt(max) }}</span></div></div>
         </div>
       </div>
-      <div class="md-controls">
+      <div v-if="!kiosk" class="md-controls">
         <div class="md-filters">
           <button v-for="[key,label,match] in tabs" :key="key" :aria-pressed="filter === key" @click="filter = key">{{ label }} <span>{{ rows.filter(match).length }}</span></button>
         </div>
@@ -184,16 +194,15 @@ onBeforeUnmount(() => {
           </label>
         </div>
       </div>
-      <div class="md-wrap">
+      <div ref="space" class="md-space"><div class="md-wrap">
         <table aria-label="Monitoring by cluster">
           <thead><tr>
             <th v-for="[key,label] in columns" :key="key" :aria-sort="sortKey === key ? (ascending ? 'ascending':'descending') : 'none'">
-              <button @click="sortBy(key)">{{ label }}<Icon v-if="sortKey === key" name="sort" :class="{ 'md-down': !ascending }" :size="13"/></button>
+              <button :title="hints[key]" @click="sortBy(key)">{{ label }}<Icon v-if="sortKey === key" name="sort" :class="{ 'md-down': !ascending }" :size="13"/></button>
             </th>
-            <th>Grafana</th>
           </tr></thead>
           <tbody>
-            <template v-for="r in visible" :key="r.id">
+            <template v-for="r in displayed" :key="r.id">
               <tr class="md-row" :class="{'md-active':open === r.id}">
                 <td><button class="md-cluster" :aria-expanded="open === r.id" :title="r.id + ' · Details'" @click="toggle(r)"><Icon name="chevron"/><span>{{ r.name }}</span></button></td>
                 <td>
@@ -208,9 +217,18 @@ onBeforeUnmount(() => {
                   </div>
                 </td>
                 <td :class="{'md-fail':r.metrics.ready < r.metrics.nodes}">{{ fmt(r.metrics.ready) }}<span v-if="r.metrics.nodes != null" class="md-muted"> / {{ fmt(r.metrics.nodes) }}</span></td>
-                <td :title="'Pending: ' + fmt(r.metrics.pending)">{{ fmt(r.metrics.pods) }}</td>
-                <td><button v-if="r.metrics.firing > 0" class="md-badge" :aria-label="r.metrics.firing + (r.metrics.firing === 1 ? ' firing alert for ' : ' firing alerts for ') + r.name" @click="toggle(r)"><Icon name="alert" :size="14"/>{{ r.metrics.firing }}</button><span v-else>{{ fmt(r.metrics.firing) }}</span></td>
-                <td><a v-if="href(r)" :href="href(r)" target="_blank" rel="noopener noreferrer" :title="href(r)">Grafana <Icon name="external" :size="14"/></a><span v-else class="md-muted">–</span></td>
+                <td :title="'Pending: ' + fmt(r.metrics.pending)" class="md-pod-count">
+                  {{ fmt(r.metrics.pods) }}<span v-if="r.metrics.podLimit != null" class="md-muted"> / {{ fmt(r.metrics.podLimit) }}</span>
+                </td>
+                <td :title="hints.network">
+                  <div v-if="r.metrics.network != null" class="md-network">
+                    <span v-for="k in ['rx','tx']" :key="k" :class="'md-' + k" :aria-label="(k === 'rx' ? 'Receive ' : 'Transmit ') + formatRate(r.metrics[k])">
+                      <Icon name="sort" :class="{'md-down': k === 'rx'}" :size="14"/>{{ formatRate(r.metrics[k]) }}
+                    </span>
+                  </div>
+                  <span v-else class="md-muted">–</span>
+                </td>
+                <td><button v-if="r.metrics.firing > 0" class="md-badge" :class="{'md-warning': r.alerts[0].level === 1}" :title="r.alerts[0].severity" :aria-label="r.metrics.firing + (r.metrics.firing === 1 ? ' firing alert for ' : ' firing alerts for ') + r.name" @click="toggle(r)"><Icon name="alert" :size="14"/>{{ r.metrics.firing }}</button><span v-else>{{ fmt(r.metrics.firing) }}</span></td>
               </tr>
               <tr v-if="open === r.id" class="md-details">
                 <td colspan="8"><div class="md-detailgrid">
@@ -224,18 +242,8 @@ onBeforeUnmount(() => {
                   </div>
                   <div>
                     <h3>Firing alerts</h3>
-                    <div v-for="a in r.alerts" :key="a.name + '/' + a.severity" class="md-alarm"><b>{{ a.count }} ×</b> {{ a.name }} <span>{{ a.severity }}</span></div>
-                    <p v-if="!r.alerts?.length">{{ r.metrics.firing === 0 ? 'No firing alerts' : 'No ALERTS metrics available' }}</p>
-                  </div>
-                  <div>
-                    <h3>Grafana</h3><p>{{ links[r.id] ? 'Custom URL' : r.grafana?.source || 'No Grafana service found' }}</p>
-                    <p v-if="href(r)" class="md-url">{{ href(r) }}</p>
-                    <form @submit.prevent="saveLink(r.id)">
-                      <input v-model="editUrl" type="url" aria-label="Custom Grafana URL" placeholder="https://grafana.example.org">
-                      <button>Save</button>
-                    </form>
-                    <p v-if="linkError" class="md-fail">{{ linkError }}</p>
-                    <p>Applies to this tab. Clear the URL and save to restore automatic discovery.</p>
+                    <div v-for="a in r.alerts" :key="a.name + '/' + a.severity" class="md-alarm"><b>{{ a.count }} ×</b> {{ a.name }} <span :class="{'md-warning':a.level === 1}">{{ a.severity }}</span></div>
+                    <p v-if="!r.alerts?.length">{{ r.metrics.firing === 0 ? 'No warning or higher alerts' : 'Alert data unavailable' }}</p>
                   </div>
                 </div></td>
               </tr>
@@ -243,7 +251,7 @@ onBeforeUnmount(() => {
             <tr v-if="!visible.length"><td class="md-empty" colspan="8">{{ loading ? 'Loading clusters…' : rows.length ? 'No clusters match your filters.' : 'No clusters are visible.' }}</td></tr>
           </tbody>
         </table>
-      </div>
+      </div></div>
     </template>
   </section>
 </template>

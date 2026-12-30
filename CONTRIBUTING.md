@@ -20,13 +20,14 @@ docker buildx build --platform linux/amd64 --load -t catalog:smoke .
 sh scripts/smoke.sh catalog:smoke
 ```
 
-Use `linux/arm64` for the local Docker build on ARM64. The browser test intercepts network traffic and uses synthetic data. Use the resulting `dist/light.png` and `dist/dark.png` to refresh the previews in `docs/`. To regenerate the catalog PNG after changing `src/icon.svg`, run `node scripts/icon.mjs` before building. The smoke test runs the catalog read-only on a random loopback port and verifies the Helm index, service address, compressed archive and individual plugin files.
+Use `linux/arm64` for the local Docker build on ARM64. The browser test intercepts network traffic and uses synthetic data. Use the resulting `dist/light.png`, `dist/dark.png` and `dist/kiosk.png` to refresh the previews in `docs/`. To regenerate the catalog PNG after changing `src/icon.svg`, run `node scripts/icon.mjs` before building. The smoke test runs the catalog read-only on a random loopback port and verifies the Helm index, service address, compressed archive and individual plugin files.
 
 ## Source layout
 
 - `src/index.mjs` registers one global product with the Rancher shell. The host provides Vue.
-- `src/discovery.mjs` selects services and validates routes. Include counterexamples when adding a service pattern.
+- `src/discovery.mjs` selects monitoring services. Include counterexamples when adding a service pattern.
 - `src/client.mjs` handles API requests, caching, cancellation and concurrency.
+- `src/kiosk.mjs` manages fullscreen, page sizing and rotation.
 - `src/metrics.mjs` contains the PromQL expressions and result parsing.
 - `scripts/build.mjs` generates `dist/catalog`. The Go server embeds that directory in two static binaries.
 

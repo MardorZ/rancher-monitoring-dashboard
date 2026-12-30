@@ -1,6 +1,6 @@
 # Rancher Monitoring Dashboard
 
-See CPU, memory, node readiness, running pods and firing alerts across Rancher clusters on one page. Open each cluster's Grafana directly from the table. The dashboard discovers new clusters automatically and uses the signed-in user's existing access.
+See CPU, memory, node readiness, pod capacity, network traffic and firing alerts across Rancher clusters on one page. Switch to kiosk mode for larger text and automatic page rotation. The dashboard discovers new clusters automatically and uses the signed-in user's existing access.
 
 [GitHub](https://github.com/MardorZ/rancher-monitoring-dashboard) · [Helm repository](https://mardorz.github.io/rancher-monitoring-dashboard/) · [Releases](https://github.com/MardorZ/rancher-monitoring-dashboard/releases) · [Report a bug](https://github.com/MardorZ/rancher-monitoring-dashboard/issues)
 
@@ -24,7 +24,7 @@ The catalog supports Linux on AMD64 and ARM64. Rancher Manager must support the 
 2. Enter this public image reference. Leave image pull secrets empty.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.2.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.3.0
 ```
 
 3. Select **Load**. When the repository is ready, reload Rancher and open **Extensions → Available → Monitoring Dashboard → Install**.
