@@ -10,6 +10,7 @@ const vue=project+'/node_modules/vue/dist/vue.global.prod.js';
 const names=['eu-central-prod','eu-west-prod','eu-central-test','shared-services','apps-staging','analytics','core-prod','edge-demo','local'];
 const html='<!doctype html><meta charset="utf-8"><style>body{margin:0;font:14px Arial,sans-serif;background:var(--body-bg,#fff)}.dark{--body-bg:#182434;--body-text:#e6eff9;--link:#91bcff}</style><div id="app"></div>';
 function service(name,port,ns='monitoring') {return {metadata:{name,namespace:ns},spec:{ports:[{port,name:'http'}]}}}
+let critical=true;
 function mock(url) {
  const u=new URL(url),p=u.pathname;
  if(p==='/v1/management.cattle.io.clusters')return {data:names.map((name,i)=>({spec:{displayName:name},metadata:{name:'c-'+i},
@@ -21,7 +22,7 @@ function mock(url) {
  metrics.cpuTotal=n*4;
  metrics.ramTotal=n*16*2**30;
  if(alerts)metrics.alerts=alerts;
- const result=Object.keys(metrics).map(k=>({metric:{md_stat:k,alertname:i===1?'KubeNodeNotReady':'KubePodNotReady',severity:i===1?'critical':'warning'},value:[0,String(metrics[k])]}));
+ const result=Object.keys(metrics).map(k=>({metric:{md_stat:k,alertname:i===1?'KubeNodeNotReady':'KubePodNotReady',severity:i===1&&critical?'critical':'warning'},value:[0,String(metrics[k])]}));
  for(const severity of ['info','none']) result.push({metric:{md_stat:'alerts',alertname:'Ignored',severity},value:[0,'42']});
  return {status:'success',data:{result}};
  }
@@ -70,27 +71,34 @@ function mock(url) {
  assert.equal(await page.getByLabel('Auto-refresh').inputValue(),'300');
  assert.equal(await page.locator('.md-network').count(),7);
  assert.equal(await page.locator('.md-rx').first().textContent(),'8.0 MB/s');
- assert.equal(await page.locator('.md-alert .md-amt').innerText(),'3');
+ const totals=()=>page.locator('.md-totals').innerText();
+ assert.equal(await page.locator('.md-tile').count(),6);
+ assert.equal(await page.locator('.md-alert .md-amt').innerText(),'3 (2 critical)');
+ assert.equal(await page.locator('.md-processor .md-caption').innerText(),'CPU cores · 44.2%');
+ assert.equal(await page.locator('.md-processor .md-amt').innerText(),'140 / 316');
+ assert.equal(await page.locator('.md-memory .md-caption').innerText(),'RAM (TiB) · 57.4%');
+ assert.equal(await page.locator('.md-memory .md-amt').innerText(),'0.71 / 1.23');
+ const beforeFilter=await totals();
  assert.equal(await page.locator('.md-badge.md-warning').count(),1);
  assert.equal(await page.locator('.md-pods .md-amt').innerText(),'1,806 / 8,690');
  assert.equal(await page.locator('.md-pod-count').first().innerText(),'203 / 880');
  assert.equal(await page.locator('.md-board').getAttribute('lang'),'en');
  assert.equal(await page.locator('.md-wrap + *').count(),0);
  assert.equal(await page.getByRole('columnheader',{name:'Ready nodes'}).count(),1);
- assert.equal(await page.getByText('No monitoring found',{exact:true}).count(),2);
+ assert.equal(await page.getByText('No monitoring',{exact:true}).count(),2);
  assert.equal(await page.getByText('56.5%',{exact:true}).count(),1);
  await page.screenshot({path:project+'/dist/light.png',animations:'disabled',fullPage:true});
  assert.equal(versionReads,0);
  const tip=page.getByRole('tooltip');
  await page.locator('.md-maintenance').first().hover();
- assert.match(await tip.innerText(),/v1\.35\.9\+rke2r1.*Maintenance mode.*60 days until end of life.*2027-02-28/s);
+ assert.equal(await tip.innerText(),'60 days until end of life · 2027-02-28');
  await page.screenshot({path:project+'/dist/support.png',animations:'disabled'});
  assert.ok(await tip.isVisible());
  await page.locator('.md-expired').first().focus();
- assert.match(await tip.innerText(),/past end of life/);
+ assert.match(await tip.innerText(),/^\d+ days past end of life · 2026-10-27$/);
  await page.locator('.md-expired').first().blur();
  await page.locator('.md-standard').first().hover();
- assert.match(await tip.innerText(),/Maintenance starts/);
+ assert.match(await tip.innerText(),/^\d+ days until end of life · 2027-10-28$/);
  await page.locator('.md-source').first().hover();
  await tip.filter({hasText:'Prometheus v3.8.0'}).waitFor({timeout:3000});
  await page.locator('.md-vm').first().hover();
@@ -98,10 +106,10 @@ function mock(url) {
  await page.locator('.md-source').first().hover();
  assert.equal(versionReads,2);
  await page.locator('.md-cpu').first().hover();
- assert.match(await tip.innerText(),/5\.44 \/ 32 cores/);
+ assert.equal(await tip.innerText(),'CPU · 5.44 / 32 cores · 5-minute average');
  await page.screenshot({path:project+'/dist/cpu.png',animations:'disabled'});
  await page.locator('.md-ram').first().hover();
- assert.match(await tip.innerText(),/34\.3 \/ 128 GiB/);
+ assert.equal(await tip.innerText(),'RAM · 34.3 / 128 GiB');
  await page.screenshot({path:project+'/dist/memory.png',animations:'disabled'});
  await page.mouse.move(10,10);
  assert.equal(await tip.count(),0);
@@ -129,6 +137,7 @@ function mock(url) {
  assert.equal(await page.locator('.md-cluster').first().innerText(),'eu-west-prod');
  await page.getByPlaceholder('Search clusters').fill('local');
  assert.equal(await page.locator('.md-row').count(),1);
+ assert.equal(await totals(),beforeFilter);
  await page.getByPlaceholder('Search clusters').fill('');
  await page.getByRole('button',{name:'Kubernetes',exact:true}).click();
  assert.equal(await page.locator('.md-cluster').first().innerText(),'edge-demo');
@@ -144,7 +153,9 @@ function mock(url) {
  await page.locator('.md-kiosk').waitFor();
  const fits=()=>page.evaluate(()=>{
    const wrap=document.querySelector('.md-wrap');
-   return wrap.scrollHeight <= wrap.clientHeight+1 && wrap.scrollWidth <= wrap.clientWidth+1;
+   const totals=document.querySelector('.md-totals');
+   return wrap.scrollHeight <= wrap.clientHeight+1 && wrap.scrollWidth <= wrap.clientWidth+1 &&
+     totals.scrollWidth<=totals.clientWidth+1 && document.querySelectorAll('.md-tile').length===6;
  });
  assert.equal(await page.locator('.md-row').count(),12);
  assert.ok(await fits());
@@ -159,9 +170,12 @@ function mock(url) {
  await page.getByRole('button',{name:'Exit kiosk'}).click();
  await page.waitForFunction(()=>!document.fullscreenElement);
  await page.setViewportSize({width:1280,height:720});
+ critical=false;
  for(let i=0;i<16;i++)names.push('screen-'+i);
  await page.getByText('Refresh',{exact:true}).click();
  await ready();
+ assert.equal(await page.locator('.md-alert .md-amt').innerText(),'3');
+ assert.equal(await page.locator('.md-critical').count(),0);
  await page.evaluate(()=>{HTMLElement.prototype.requestFullscreen=async()=>{throw Error('fullscreen unavailable')};});
  await page.getByRole('button',{name:'Kiosk',exact:true}).click();
  await page.locator('.md-pager').waitFor({timeout:3000});
@@ -192,6 +206,6 @@ function mock(url) {
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
  await page.evaluate(()=>app.unmount());
  assert.deepEqual(errors,[]);
- console.log('UI OK: Vue 3 mount, support badges, version and capacity tooltips, alert links, severity, pod capacity, traffic, kiosk pagination, filters, sorting, period, new cluster, mobile, unmount.');
+ console.log('UI OK: Vue 3 mount, weighted totals, critical counts, compact tooltips, alert links, pod capacity, traffic, kiosk pagination, filters, sorting, period, new cluster, mobile, unmount.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

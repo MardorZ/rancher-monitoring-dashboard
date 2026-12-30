@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue';
 import { createClient, runPool } from './client.mjs';
-import { formatRate, usage } from './metrics.mjs';
+import { fleetUsage, formatRate, usage } from './metrics.mjs';
 import { alertUrl } from './discovery.mjs';
 import { support } from './lifecycle.mjs';
 import { useKiosk } from './kiosk.mjs';
@@ -17,6 +17,8 @@ const paths = {
   layers: 'M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5',
   nodes: 'M3 4h18v6H3z M3 14h18v6H3z M6 7h1m-1 10h1',
   pods: 'm12 2 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
+  processor: 'M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3',
+  memory: 'M2 6h20v10H2z M5 10v2m4-2v2m6-2v2m4-2v2M5 16v3m4-3v3m6-3v3m4-3v3',
   alert: 'M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 21h4',
   refresh: 'M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M19 16a8 8 0 0 1-15-3',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6',
@@ -62,11 +64,23 @@ const podLimit = computed(() => {
   if (!reporting.length || reporting.some(r => !Number.isFinite(r.metrics.podLimit))) return null;
   return reporting.reduce((sum,r) => sum + r.metrics.podLimit, 0);
 });
+function resourceTile(key) {
+  const summary = fleetUsage(live.value, key);
+  const icon = key === 'cpu' ? 'processor' : 'memory';
+  const label = key === 'cpu' ? 'CPU cores' : summary ? 'RAM (' + summary.unit + ')' : 'RAM';
+  if (!summary) return { icon, label };
+  const { used, capacity, percent, count, unit } = summary;
+  const amount = n => n > 0 && n < 0.01 ? '<0.01' : n.toLocaleString('en-US', { maximumFractionDigits:n >= 100 ? 0 : n >= 10 ? 1 : 2 });
+  return { icon, label, value:amount(used), max:amount(capacity), percent:pct(percent),
+    hint:fmt(used) + ' / ' + fmt(capacity) + ' ' + unit + ' · ' + count + ' of ' + live.value.length + ' reporting clusters' };
+}
 const tiles = computed(() => [
-  ['layers', 'Reporting clusters', live.value.length, rows.value.length],
-  ['nodes', 'Ready nodes', total('ready'), total('nodes')],
-  ['pods', 'Running pods', total('pods'), podLimit.value],
-  ['alert', 'Firing alerts', total('firing')]
+  { icon:'layers', label:'Reporting clusters', value:live.value.length, max:rows.value.length },
+  { icon:'nodes', label:'Ready nodes', value:total('ready'), max:total('nodes') },
+  { icon:'pods', label:'Running pods', value:total('pods'), max:podLimit.value },
+  resourceTile('cpu'),
+  resourceTile('ram'),
+  { icon:'alert', label:'Firing alerts', value:total('firing'), critical:total('critical') }
 ]);
 const tabs = computed(() => [
   ['all', 'All', () => true],
@@ -104,7 +118,7 @@ const visible = computed(() => {
 });
 const { board, space, kiosk, paused, page, pageCount, displayed, enter, leave, move } = useKiosk(visible, open);
 const scope = computed(() => [filter.value !== 'all' && tabs.value.find(t => t[0] === filter.value)[1], search.value.trim()].filter(Boolean).join(' · '));
-const statuses = { loading:'Loading…', absent:'No monitoring found', empty:'No metrics', error:'Query failed' };
+const statuses = { loading:'Loading…', absent:'No monitoring', empty:'No metrics', error:'Query failed' };
 const tip = ref(null);
 const lookups = new AbortController();
 let dayTimer;
@@ -117,12 +131,13 @@ function hideTip() { tip.value = null; }
 function tipEvents(row, key) {
   function show(event) {
     const rect = event.currentTarget.getBoundingClientRect();
-    const width = Math.min(290, window.innerWidth - 24);
-    const left = Math.max(12, Math.min(rect.left + rect.width/2 - width/2, window.innerWidth - width - 12));
-    const above = rect.top > 140;
-    const style = { width:width+'px', left:left+'px', top:(above ? rect.top-8 : rect.bottom+8)+'px', transform:above ? 'translateY(-100%)' : '' };
+    const width = Math.min(key === 'backend' ? 290 : 360, window.innerWidth - 24);
+    const left = Math.max(12 + width/2, Math.min(rect.left + rect.width/2, window.innerWidth - width/2 - 12));
+    const above = rect.top > (key === 'backend' ? 140 : 72);
+    const style = { maxWidth:width+'px', left:left+'px', top:(above ? rect.top-8 : rect.bottom+8)+'px',
+      transform:above ? 'translate(-50%,-100%)' : 'translateX(-50%)' };
     if (key === 'version') {
-      tip.value = { style, title:row.gitVersion, text:'Upstream Kubernetes · ' + row.support.label + '\n' + row.support.detail };
+      tip.value = { style, text:row.support.detail };
     } else if (key === 'backend') {
       const { backend } = row;
       tip.value = { style, title:backend.label + ' …', text:backend.key + (row.partial ? '\nPartial response' : '') };
@@ -131,9 +146,8 @@ function tipEvents(row, key) {
         if (tip.value === current) current.title = backend.label + ' ' + (version || '· Version unavailable');
       });
     } else {
-      const history = row.historyUnavailable ? 'History unavailable' : 'Last ' + hours.value + (hours.value === 1 ? ' hour' : ' hours') + ' · 0–100%';
-      tip.value = { style, title:key.toUpperCase() + ' · ' + (usage(row.metrics,key) || 'Capacity unavailable'),
-        text:(key === 'cpu' ? '5-minute average' : 'Used memory') + ' · ' + pct(row.metrics[key]) + '\n' + history };
+      tip.value = { style, text:key.toUpperCase() + ' · ' + (usage(row.metrics,key) || 'Capacity unavailable')
+        + (key === 'cpu' ? ' · 5-minute average' : '') };
     }
   }
   return { mouseenter:show, focus:show, click:show, mouseleave:hideTip, blur:hideTip };
@@ -201,7 +215,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section ref="board" class="md-board" :class="{ 'md-kiosk':kiosk }" lang="en" aria-label="Monitoring Dashboard" @keydown.esc="hideTip">
-    <div v-if="tip" class="md-tip" role="tooltip" :style="tip.style"><strong>{{ tip.title }}</strong>{{ tip.text }}</div>
+    <div v-if="tip" class="md-tip" role="tooltip" :style="tip.style"><strong v-if="tip.title">{{ tip.title }}</strong>{{ tip.text }}</div>
     <div class="md-head">
       <div class="md-actions">
         <h1>Monitoring Dashboard</h1>
@@ -230,9 +244,12 @@ onBeforeUnmount(() => {
     <div v-if="problem" role="alert" class="md-problem">{{ problem }}</div>
     <template v-else>
       <div class="md-totals">
-        <div v-for="[icon, label, value, max] in tiles" :key="icon" class="md-tile" :class="'md-' + icon">
-          <span class="md-tileicon"><Icon :name="icon" :size="22"/></span>
-          <div><span class="md-caption">{{ label }}</span><div class="md-amt">{{ fmt(value) }}<span v-if="max != null"> / {{ fmt(max) }}</span></div></div>
+        <div v-for="tile in tiles" :key="tile.icon" class="md-tile" :class="'md-' + tile.icon" :title="tile.hint">
+          <span class="md-tileicon"><Icon :name="tile.icon" :size="22"/></span>
+          <div>
+            <span class="md-caption">{{ tile.label }}<b v-if="tile.percent"> · {{ tile.percent }}</b></span>
+            <div class="md-amt">{{ fmt(tile.value) }}<span v-if="tile.max != null"> / {{ fmt(tile.max) }}</span><span v-if="tile.critical > 0" class="md-critical"> ({{ fmt(tile.critical) }} critical)</span></div>
+          </div>
         </div>
       </div>
       <div v-if="!kiosk" class="md-controls">

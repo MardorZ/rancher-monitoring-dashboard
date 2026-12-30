@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+
+- Show CPU and RAM usage, total capacity and capacity-weighted percentages across reporting clusters. Keep the totals visible when filtering or rotating kiosk pages.
+- Show the critical count in parentheses next to the firing alert total only when critical alerts are present.
+- Shorten Kubernetes tooltips to the end-of-life countdown and date. Keep CPU and RAM tooltips to one line, including the CPU averaging period.
+- Use “No monitoring” when discovery finds no matching service.
+
 ## 1.4.0
 
 - Open firing alerts in Prometheus or vmalert through Rancher. Select an alert name to search for its rule. A matching Alertmanager is a fallback for VictoriaMetrics.

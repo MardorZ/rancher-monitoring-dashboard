@@ -57,7 +57,10 @@ export function unpack(data) {
     delete metrics.podLimit;
   }
   if (metrics.rx != null || metrics.tx != null) metrics.network = (metrics.rx ?? 0) + (metrics.tx ?? 0);
-  if (metrics.alertSignal != null || alerts.length) metrics.firing = alerts.reduce((n, a) => n + a.count, 0);
+  if (metrics.alertSignal != null || alerts.length) {
+    metrics.firing = alerts.reduce((n, a) => n + a.count, 0);
+    metrics.critical = alerts.reduce((n, a) => n + (['critical','crit'].includes(a.severity) ? a.count : 0), 0);
+  }
   alerts.sort((a, b) => b.level - a.level || b.count - a.count);
   return { metrics, alerts, partial: !!(data.isPartial || data.warnings?.length) };
 }
@@ -77,14 +80,37 @@ export function unpackHistory(response, start, step, count) {
   return history;
 }
 
-export function usage(metrics, key) {
+function resource(metrics, key) {
   const percent = metrics[key], capacity = metrics[key + 'Total'];
-  if (!(capacity > 0) || !Number.isFinite(percent) || percent < 0 || percent > 100) return null;
+  if (!Number.isFinite(capacity) || capacity <= 0 || !Number.isFinite(percent) || percent < 0 || percent > 100) return null;
+  return { used:capacity * percent / 100, capacity };
+}
+
+// Sum unrounded usage and capacity from the same clusters for each metric.
+export function fleetUsage(rows, key) {
+  let used = 0, capacity = 0, count = 0;
+  for (const row of rows) {
+    const sample = resource(row.metrics, key);
+    if (!sample) continue;
+    used += sample.used;
+    capacity += sample.capacity;
+    count++;
+  }
+  if (!count) return null;
+  const [unit, scale] = key === 'cpu' ? ['cores',1] : capacity >= 2 ** 40 ? ['TiB',2 ** 40]
+    : capacity >= 2 ** 30 ? ['GiB',2 ** 30] : ['MiB',2 ** 20];
+  return { used:used/scale, capacity:capacity/scale, percent:100*used/capacity, unit, count };
+}
+
+export function usage(metrics, key) {
+  const sample = resource(metrics, key);
+  if (!sample) return null;
+  const { used, capacity } = sample;
   const memory = key === 'ram';
   const divisor = memory ? (capacity >= 2 ** 30 ? 2 ** 30 : 2 ** 20) : 1;
   const unit = memory ? (divisor === 2 ** 30 ? 'GiB' : 'MiB') : 'cores';
   const format = n => n > 0 && n < 0.01 ? '<0.01' : n.toLocaleString('en-US', { maximumFractionDigits:2 });
-  return format(capacity / divisor * percent / 100) + ' / ' + format(capacity / divisor) + ' ' + unit;
+  return format(used / divisor) + ' / ' + format(capacity / divisor) + ' ' + unit;
 }
 
 export function formatRate(value) {

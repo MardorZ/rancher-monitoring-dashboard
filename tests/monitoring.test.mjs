@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { discover, clusterPath, alertUrl } from '../src/discovery.mjs';
-import { unpack, unpackHistory, formatRate, snapshotQuery, usage } from '../src/metrics.mjs';
+import { fleetUsage, unpack, unpackHistory, formatRate, snapshotQuery, usage } from '../src/metrics.mjs';
 import { createClient, runPool, vmVersion } from '../src/client.mjs';
 import { support } from '../src/lifecycle.mjs';
 import { calendar } from '../scripts/support.mjs';
@@ -54,6 +54,27 @@ test('format network traffic as decimal bytes per second and preserve missing sa
   assert.equal(unpack(vector(value('tx','NaN'))).metrics.network,undefined);
   assert.match(snapshotQuery,/node_network_receive_bytes_total/);
   assert.match(snapshotQuery,/node_network_transmit_bytes_total/);
+});
+test('critical totals count instances of critical and crit only, preserving unknown alert data',()=>{
+  const alert=(severity,n=1)=>value('alerts',n,{severity,alertname:'Pod'});
+  const {metrics}=unpack(vector(alert('Critical',4),alert('CRIT',2),alert('warning',3),alert('error'),alert('fatal')));
+  assert.equal(metrics.critical,6);
+  assert.equal(metrics.firing,11);
+  assert.equal(unpack(vector(alert('warning'))).metrics.critical,0);
+  assert.equal(unpack(vector()).metrics.critical,undefined);
+});
+test('fleet usage weights cores and bytes independently and ignores incomplete samples',()=>{
+  const rows=[
+    {metrics:{cpu:100,cpuTotal:1,ram:0,ramTotal:2**40}},
+    {metrics:{cpu:0,cpuTotal:9,ram:50,ramTotal:3*2**40}},
+    {metrics:{cpu:33,ramTotal:2**40}},
+    {metrics:{cpu:NaN,cpuTotal:200,ram:-1,ramTotal:2**40}},
+  ];
+  assert.deepEqual(fleetUsage(rows,'cpu'),{used:1,capacity:10,percent:10,unit:'cores',count:2});
+  assert.deepEqual(fleetUsage(rows,'ram'),{used:1.5,capacity:4,percent:37.5,unit:'TiB',count:2});
+  assert.equal(fleetUsage(rows.slice(2),'ram'),null);
+  assert.equal(fleetUsage([],'cpu'),null);
+  assert.equal(fleetUsage([{metrics:{ram:0,ramTotal:64*2**30}}],'ram').unit,'GiB');
 });
 test('hide incomplete pod limits and keep usable running counts',()=>{
   const rows=[value('nodes',4),value('pods',105),value('podLimit',400)];

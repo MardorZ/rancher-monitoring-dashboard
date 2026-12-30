@@ -2,7 +2,9 @@
 
 See Kubernetes support status, CPU, memory, node readiness, pod capacity, network traffic and firing alerts across Rancher clusters on one page. Switch to kiosk mode for larger text and automatic page rotation. The dashboard discovers new clusters automatically and uses the signed-in user's existing access.
 
-Hover over a Kubernetes badge for the [upstream support dates](https://kubernetes.io/releases/patch-releases/) and remaining days. Hover over the data source for its version, or CPU and RAM for used and total capacity. Expand a cluster to open firing alerts in Prometheus or vmalert and select an alert name to filter the results.
+The summary shows used and total CPU cores and RAM across reporting clusters. Percentages are weighted by capacity. Critical alerts appear in parentheses when present.
+
+Hover over a Kubernetes badge for the [upstream end-of-life date](https://kubernetes.io/releases/patch-releases/) and remaining days. Hover over the data source for its version, or CPU and RAM for used and total capacity. Expand a cluster to open firing alerts in Prometheus or vmalert and select an alert name to filter the results.
 
 [GitHub](https://github.com/MardorZ/rancher-monitoring-dashboard) · [Helm repository](https://mardorz.github.io/rancher-monitoring-dashboard/) · [Releases](https://github.com/MardorZ/rancher-monitoring-dashboard/releases) · [Report a bug](https://github.com/MardorZ/rancher-monitoring-dashboard/issues)
 
@@ -26,7 +28,7 @@ The catalog supports Linux on AMD64 and ARM64. Rancher Manager must support the 
 2. Enter this public image reference. Leave image pull secrets empty.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.4.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.5.0
 ```
 
 3. Select **Load**. When the repository is ready, reload Rancher and open **Extensions → Available → Monitoring Dashboard → Install**.

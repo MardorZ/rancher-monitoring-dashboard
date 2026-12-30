@@ -44,7 +44,7 @@ For installations without access to GitHub Pages, the Docker catalog serves the 
 2. Paste the following value into **Catalog Image Reference**. Leave **Image Pull Secrets** empty for the public image.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.4.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.5.0
 ```
 
 3. Select **Load**. After the Helm repository becomes active, reload Rancher and open **Extensions → Available**.
@@ -69,9 +69,13 @@ If the rows do not fit, the view moves to the next page every 15 seconds. Use th
 
 ## What the dashboard shows
 
+The summary covers all reporting clusters, even when the table is filtered. **CPU cores** and **RAM** show used and total capacity alongside a percentage. The dashboard adds the unrounded usage and capacity before calculating each percentage. A cluster contributes to a metric only when it reports both values. Hover over a capacity tile to check how many clusters contributed.
+
+**Firing alerts** shows the total number of firing instances at warning severity or higher. If any have severity `critical` or `crit`, their count appears in parentheses, for example **12 (3 critical)**.
+
 | Column | Meaning |
 | --- | --- |
-| Kubernetes | Sort by version or search for a release. Hover, focus or tap a badge to see the full version, support phase and days until or since end of life. |
+| Kubernetes | Sort by version or search for a release. Hover, focus or tap a badge to see the end-of-life date and the days remaining or elapsed. |
 | Data source | Hover, focus or tap to see the selected service and the version it reports. |
 | CPU and RAM | Hover, focus or tap for used / total logical cores and memory. CPU measures non-idle time over five minutes. Used memory is total minus available RAM. Charts cover 1, 6 or 24 hours. |
 | Ready nodes | Ready nodes / total nodes. Expand a row to see pending pods and offline scrape targets. |
@@ -93,7 +97,7 @@ Network rates use Node Exporter counters on common Ethernet, Wi-Fi and InfiniBan
 
 Recognized severity labels are `warning`, `warn`, `error`, `high`, `major`, `critical`, `crit`, `fatal`, `emergency`, `emerg` and `disaster` regardless of case. Other labels, unlabeled alerts, Watchdog and DeadMansSwitch are excluded. Alertmanager silences are not reflected. If the backend exposes no ALERTS series, the count is unknown.
 
-Select a cluster name to inspect its data source and alerts. Use **Needs attention** to filter for failed or partial queries, active alerts, unready nodes or offline scrape targets. A dash means a value was unavailable. The totals cover all clusters with reported data, even when the table is filtered.
+Select a cluster name to inspect its data source and alerts. Use **Needs attention** to filter for failed or partial queries, active alerts, unready nodes or offline scrape targets. A dash means a value was unavailable. **No monitoring** means discovery found no recognized monitoring service. A failed query or denied request is shown separately.
 
 ## Discovery and access
 

@@ -30,15 +30,19 @@
 .md-board select { appearance:auto; cursor:pointer; padding:0 8px; line-height:normal }
 .md-board .md-primary,.md-board .md-primary:hover { background:#2958b4; color:white; border-color:#2958b4; gap:8px; font-weight:500 }
 .md-board .md-primary:hover { filter:brightness(1.1) }
-.md-totals { display:grid; grid-template-columns:repeat(4,1fr); margin:23px 0 25px; padding:19px 0; border:1px solid var(--md-edge); border-radius:9px }
-.md-tile { display:flex; align-items:center; gap:15px; padding:0 clamp(16px,2vw,34px); --accent:#3968cf }
+.md-totals { display:grid; grid-template-columns:repeat(6,1fr); margin:23px 0 25px; padding:19px 0; border:1px solid var(--md-edge); border-radius:9px; container-type:inline-size }
+.md-tile { display:flex; align-items:center; gap:12px; padding:0 clamp(12px,1.35vw,30px); --accent:#3968cf }
 .md-tile + .md-tile { border-left:1px solid var(--md-edge) }
 .md-nodes { --accent:#0f9885 }
 .md-pods { --accent:#8151ca }
+.md-processor { --accent:#3878df }
+.md-memory { --accent:#12998d }
 .md-alert { --accent:#d76a21 }
-.md-tileicon { display:grid; place-items:center; color:color-mix(in srgb,var(--accent) 90%,var(--md-text)); background:color-mix(in srgb,var(--accent) 10%,var(--md-bg)); width:43px; height:43px; border-radius:10px }
+.md-tileicon { display:grid; place-items:center; color:color-mix(in srgb,var(--accent) 90%,var(--md-text)); background:color-mix(in srgb,var(--accent) 10%,var(--md-bg)); width:40px; height:40px; border-radius:10px; flex:none }
+.md-caption b { color:var(--md-text); font-weight:600 }
 .md-amt { margin-top:3px; font-size:26px; letter-spacing:-.5px; line-height:1.18; font-weight:600 }
 .md-amt span { font-size:18px; font-weight:400; color:var(--md-sub) }
+.md-board .md-amt .md-critical { color:var(--md-bad); font-size:.62em; font-weight:600; white-space:nowrap; letter-spacing:0 }
 .md-controls { margin-bottom:13px; gap:14px }
 .md-filters { gap:3px }
 .md-filters button { font-size:13px; font-weight:500; height:34px; padding:0 11px; gap:7px; color:var(--md-sub); border-radius:5px }
@@ -73,6 +77,8 @@
 .md-board .md-source { gap:8px; font-size:13px }
 .md-board :is(.md-load,.md-source,.md-version) { cursor:help }
 .md-tip { position:fixed; z-index:10000; pointer-events:none; font-size:13px; line-height:1.55; padding:11px 14px; border-radius:7px; color:var(--md-sub); background:var(--md-bg); border:1px solid var(--md-edge); box-shadow:0 4px 18px #001c4026; white-space:pre-line; overflow-wrap:anywhere }
+.md-board .md-tip { width:max-content }
+.md-tip:not(:has(strong)) { color:var(--md-text); padding:8px 12px }
 .md-tip strong { display:block; font-size:14px; color:var(--md-text); margin-bottom:3px }
 .md-source i { width:8px; height:8px; border-radius:50%; background:#ef762e }
 .md-source.md-vm i { background:#755bcc }
@@ -110,10 +116,12 @@
   .md-tile { gap:10px; padding:0 14px }
   .md-filters button { padding:0 8px }
 }
+@media (min-width:761px) and (max-width:1179px) {
+  .md-board:not(.md-kiosk) .md-totals { grid-template-columns:repeat(3,1fr); gap:18px 0 }
+  .md-board:not(.md-kiosk) .md-tile:nth-child(4) { border:none }
+}
 @media (max-width:959px) {
   .md-board .md-kiosk-toggle { display:none }
-  .md-totals { grid-template-columns:repeat(2,1fr); gap:18px 0 }
-  .md-tile:nth-child(3) { border:none }
   .md-detailgrid { min-width:850px }
 }
 @media (max-width:600px) {
@@ -126,6 +134,8 @@
   .md-board { padding:12px }
 }
 @media (max-width:760px) {
+  .md-totals { grid-template-columns:repeat(2,1fr); gap:18px 0 }
+  .md-tile:nth-child(odd) { border:none }
   .md-board .md-wrap { border:0; overflow:visible }
   .md-board table,.md-board tbody { display:block; min-width:0 }
   .md-board thead { display:block; margin-bottom:8px }
@@ -169,7 +179,7 @@
 .md-kiosk .md-actions { gap:.7em }
 .md-kiosk .md-stamp,.md-kiosk .md-muted,.md-kiosk .md-details p,.md-kiosk .md-caption,.md-kiosk .md-kiosk-toggle { font-size:.9em }
 .md-kiosk .md-totals { margin:1.1em 0; padding:.9em 0 }
-.md-kiosk .md-tile { gap:.9em }
+.md-kiosk .md-tile { gap:.7em; padding-inline:1em }
 .md-kiosk .md-tileicon { width:2.6em; height:2.6em; border-radius:.6em; flex:none }
 .md-kiosk .md-tileicon svg { width:1.4em; height:1.4em }
 .md-kiosk .md-amt { font-size:1.65em }
@@ -190,6 +200,15 @@
 .md-kiosk .md-pager button:disabled { cursor:default }
 .md-kiosk :is(button,.md-network) svg:not(.md-spark) { width:1em; height:1em }
 .md-kiosk .md-prev { transform:rotate(180deg) }
+@container (min-width:900px) and (max-width:1399px) {
+  .md-board .md-tile { padding-inline:12px; gap:9px }
+  .md-board .md-tileicon { width:34px; height:34px }
+  .md-board .md-amt { font-size:22px }
+  .md-board .md-amt span { font-size:.7em }
+}
+@container (min-width:800px) and (max-width:1159px) {
+  .md-kiosk .md-tileicon { display:none }
+}
 @media (max-width:1350px) {
   .md-kiosk .md-network { gap:0; line-height:1.2 }
   .md-kiosk .md-spark { width:3.5vw }
