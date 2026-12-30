@@ -240,6 +240,13 @@
 .md-wizard .md-steps .md-done b { color:#fff; background:#0b8673 }
 .md-wizard .md-wizbody { padding:22px var(--pad); overflow:auto; min-height:0; outline:none }
 .md-wizard .md-wizbody h3 { font-size:15px; margin-bottom:12px }
+.md-wizard .md-conflict h3 { font-size:17px; color:var(--md-bad); margin-bottom:6px }
+.md-wizard .md-crdgroup { margin:16px 0; background:var(--md-soft); border:1px solid var(--md-edge); border-radius:7px; padding:13px 15px }
+.md-wizard .md-crdrow { display:grid; gap:3px; margin:6px 0 }
+.md-wizard .md-crdrow code { user-select:all; font:13px/1.5 ui-monospace,monospace; color:inherit; background:none; padding:0; white-space:normal; overflow-wrap:anywhere }
+.md-wizard .md-usage { margin:12px 0 8px; font-weight:550 }
+.md-crdlist summary { cursor:pointer; font-weight:550; color:var(--md-link) }
+.md-crdlist .md-crdrow { border-top:1px solid var(--md-edge); margin-top:10px; padding-top:10px }
 .md-wizard .md-stackoptions,.md-wizard .md-wizpair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
 .md-wizard .md-stackoptions { margin-bottom:20px }
 .md-stackoptions button { display:flex; flex-direction:column; align-items:flex-start; gap:5px; padding:15px; border:1px solid var(--md-edge); border-radius:7px; text-align:left }

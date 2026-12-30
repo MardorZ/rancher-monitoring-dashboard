@@ -10,6 +10,8 @@ Opening the optional installation wizard also reads the target cluster's version
 
 Adding a repository creates a ClusterRepo after explicit confirmation. Confirming an install can create a namespace and submit a Rancher Helm operation. Both actions use the current user's session through same-origin Rancher endpoints. The monitoring charts can install privileged workloads, cluster-wide permissions, CRDs and persistent volumes. Review the target, repository, version and values carefully. Use trusted charts and values only. Keep credentials out of the editor and reference existing Secrets where supported. Values may be retained in Helm releases and operation records.
 
+When a CRD blocks installation, the wizard reads API discovery and requests custom resource metadata in the affected monitoring groups. The usage check is read-only and respects the session's permissions. It never removes CRDs.
+
 Pull requests run tests on synthetic data without deployment credentials. The upstream publishing workflow uses two separate GitHub Actions secrets on `main`.
 
 - `DOCKERHUB_TOKEN` grants read and write access for image publication.

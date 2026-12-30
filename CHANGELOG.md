@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1
+
+- Show which cluster-wide CRDs block installation, with a direct link to the target cluster’s CRD list. Distinguish blocking definitions from related ones.
+- Show Helm release annotations when available and list namespaces with existing custom resources. Flag partial results and access restrictions.
+- Identify conflicting Helm releases, services and operator deployments by namespace and name.
+
 ## 1.6.0
 
 - Add an installation wizard next to “No monitoring” for VictoriaMetrics K8s Stack and kube-prometheus-stack. Installation controls stay hidden in kiosk mode.

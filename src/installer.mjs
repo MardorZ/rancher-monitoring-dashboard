@@ -1,4 +1,5 @@
 import { clusterPath, discover } from './discovery.mjs';
+import { crdConflicts, inspectUsage } from './crd-conflicts.mjs';
 import { chartVersions, check, installConfig, name, stacks, storageOptions } from './install-config.mjs';
 
 const repos = '/v1/catalog.cattle.io.clusterrepos';
@@ -103,15 +104,20 @@ export function createInstaller(cluster, signal, call=request, pause=delay) {
     ]);
     const active = list(releases);
     const conflict = active.find(app => knownCharts.includes(app.spec?.chart?.metadata?.name));
-    check(!conflict, 'A monitoring chart is already installed. Check Apps → Installed Apps before continuing.');
-    check(!discover(cluster.id,list(services)).length,'A monitoring service already exists. Refresh the dashboard.');
-    check(!list(workloads).some(({metadata:m}) =>
+    if (conflict) throw Error('Monitoring chart '+conflict.spec.chart.metadata.name+' is already installed as '+
+      conflict.metadata.namespace+'/'+conflict.metadata.name+'. Check Apps → Installed Apps before continuing.');
+    const service = discover(cluster.id,list(services))[0];
+    if (service) throw Error('A monitoring service already exists at '+service.ns+'/'+service.name+'. Refresh the dashboard.');
+    const operator = list(workloads).find(({metadata:m}) =>
       /(?:^|[- ])(?:prometheus-operator|victoria-metrics-operator|vmoperator)(?:[- ]|$)/.test(
-        [m.name,m.labels?.['app.kubernetes.io/name']].join(' '))),
-    'A monitoring operator already exists. Review the existing deployment in Rancher.');
-    const present = list(crds).map(c => c.metadata.name);
-    const operators = ['vmsingles.operator.victoriametrics.com','vmclusters.operator.victoriametrics.com','prometheuses.monitoring.coreos.com'];
-    check(!operators.some(k => present.includes(k)), 'Monitoring CRDs already exist. Review existing operators and custom resources in Rancher before installing a second stack.');
+        [m.name,m.labels?.['app.kubernetes.io/name']].join(' ')));
+    if (operator) throw Error('A monitoring operator already exists. Review the deployment '+
+      operator.metadata.namespace+'/'+operator.metadata.name+' in Rancher.');
+    const conflicts = crdConflicts(list(crds));
+    if (conflicts.length) {
+      const names = conflicts.flatMap(group=>group.rows.filter(r=>r.blocking).map(r=>r.name));
+      throw Object.assign(Error('Monitoring CRDs already exist: '+names.join(', ')),{conflicts});
+    }
     return { ...storageOptions(list(classes)), version:server.gitVersion, namespaces:list(namespaces).map(n=>n.metadata),
       releases:active.map(a=>a.metadata.namespace+'/'+a.metadata.name) };
   }
@@ -207,5 +213,9 @@ export function createInstaller(cluster, signal, call=request, pause=delay) {
       fresh.kubernetes === plan.kubernetes, 'Target or settings changed. Review the installation again.');
     return submit(fresh,progress);
   }
-  return {prepare, addRepo, versions, review, install};
+  function usage(conflicts, cancel) {
+    const scope = signal ? AbortSignal.any([signal,cancel]) : cancel;
+    return inspectUsage(conflicts,(path,accept)=>call(root+path,{signal:scope,accept}),metadata,scope);
+  }
+  return {prepare, addRepo, versions, review, install, usage};
 }

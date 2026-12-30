@@ -44,7 +44,7 @@ For installations without access to GitHub Pages, the Docker catalog serves the 
 2. Paste the following value into **Catalog Image Reference**. Leave **Image Pull Secrets** empty for the public image.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.6.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.6.1
 ```
 
 3. Select **Load**. After the Helm repository becomes active, reload Rancher and open **Extensions → Available**.
@@ -77,6 +77,10 @@ The wizard reads StorageClasses from the target cluster. With exactly one defaul
 Use **Advanced Helm values** for chart-specific settings such as retention. Supply a single YAML mapping with unique keys. Leave the namespace, Grafana switch and metric storage to the wizard. Switching stacks clears custom values. Use trusted values and reference existing Secrets for credentials.
 
 ### Troubleshooting and removal
+
+**Monitoring CRDs already exist** means the wizard detected definitions for a monitoring stack. CRDs apply to the whole cluster, so selecting a different installation namespace will not resolve this conflict. Expand **CRDs and usage** to see which definitions block installation, which are related and where custom resources exist. The Helm release and its namespace appear only when recorded in the CRD annotations. They can differ from the namespaces where resources live.
+
+The read-only usage check samples up to 100 resources per definition in the affected API groups. It marks incomplete checks, including access denials. Use **Open CRDs in Rancher** to investigate. Even an empty CRD may be managed by another deployment. Deleting a CRD also deletes its custom resources across namespaces. After resolving the conflict, choose **Retry checks**.
 
 If an installation stalls or fails, inspect **Apps → Recent Operations** and **Installed Apps** before retrying. Closing the page leaves submitted Helm operations running in Rancher. Manage upgrades and uninstalls through **Installed Apps**. The wizard never deletes resources. A namespace, volumes, CRDs or a repository can remain after an uninstall. Check ownership and data retention before cleaning them up.
 

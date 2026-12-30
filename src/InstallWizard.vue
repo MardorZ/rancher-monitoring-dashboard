@@ -2,6 +2,7 @@
 import { ref, computed, reactive, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { createInstaller, officialRepo } from './installer.mjs';
 import { stacks } from './install-config.mjs';
+import { usageSummary } from './crd-conflicts.mjs';
 
 const props = defineProps({ cluster:{type:Object,required:true}, detect:{type:Function,required:true} });
 const emit = defineEmits(['close','minimize']);
@@ -17,19 +18,39 @@ const official = computed(() => info.value && officialRepo(info.value.repos,stac
 const steps = ['Source','Configure','Review','Install'];
 const operation = ref(''), stage = ref(''), result = ref('');
 const current = computed(() => choices.value.find(v=>v.version === version.value));
+const conflicts = ref([]);
+let inspection;
+function clearConflict() {
+  inspection?.abort();
+  conflicts.value = [];
+}
+function usageLabel(usage) {
+  if (!usage) return 'Checking…';
+  if (usage.problem) return usage.problem;
+  const where = usage.namespaces.length ? ' · '+usage.namespaces.join(', ') : '';
+  return usage.count + (usage.partial ? '+' : '') + (usage.count === 1 && !usage.partial ? ' resource' : ' resources') + where;
+}
 
 function go(step) {
+  clearConflict();
   phase.value = step;
   error.value = '';
   nextTick(() => { if (body.value) { body.value.scrollTop = 0; body.value.focus(); } });
 }
 async function run(label, action) {
   if (busy.value) return;
+  clearConflict();
   busy.value = label;
   error.value = '';
   try { await action(); }
   catch (e) {
-    if (!controller.signal.aborted) error.value = e.message || 'The request could not be completed.';
+    if (controller.signal.aborted) return;
+    if (e.conflicts) {
+      conflicts.value = e.conflicts;
+      inspection = new AbortController();
+      void installer.usage(conflicts.value,inspection.signal);
+      nextTick(()=>{ if (body.value) body.value.scrollTop = 0; });
+    } else error.value = e.message || 'The request could not be completed.';
   } finally { busy.value = ''; }
 }
 function select(key) {
@@ -109,7 +130,30 @@ onBeforeUnmount(()=>{ controller.abort(); dialog.value?.close(); });
       </li>
     </ol>
     <div ref="body" class="md-wizbody" tabindex="-1">
-      <template v-if="phase === 0 && info">
+      <section v-if="conflicts.length" class="md-conflict">
+        <h3 role="alert">Monitoring CRDs already exist</h3>
+        <p>These definitions block installation cluster-wide. Changing the namespace won’t resolve the conflict.</p>
+        <div v-for="group in conflicts" :key="group.group" class="md-crdgroup">
+          <strong>{{ group.title }}</strong>
+          <div v-for="row in group.rows.filter(r=>r.blocking)" :key="row.name" class="md-crdrow">
+            <code>{{ row.name }}</code>
+            <small v-if="row.release || row.namespace">Helm release · {{ row.release || 'Unknown' }} · Namespace · {{ row.namespace || 'Unknown' }}</small>
+          </div>
+          <small v-if="!group.rows.some(r=>r.blocking && (r.release || r.namespace))">No Helm release or namespace recorded on the blocking CRDs.</small>
+          <p class="md-usage" role="status">{{ usageSummary(group.rows) }}</p>
+          <details class="md-crdlist">
+            <summary>CRDs and usage ({{ group.rows.length }})</summary>
+            <div v-for="row in group.rows" :key="row.name" class="md-crdrow">
+              <code>{{ row.name }}</code>
+              <small>{{ row.blocking ? 'Blocking' : 'Related' }} · {{ usageLabel(row.usage) }}</small>
+              <small v-if="row.release || row.namespace">Helm release · {{ row.release || 'Unknown' }} · Namespace · {{ row.namespace || 'Unknown' }}</small>
+            </div>
+          </details>
+        </div>
+        <p>Helm can leave CRDs behind after uninstall. Verify ownership before removing any CRD. Deleting it also deletes its custom resources.</p>
+        <a :href="'/dashboard/c/'+cluster.id+'/explorer/apiextensions.k8s.io.customresourcedefinition'" target="_blank" rel="noopener noreferrer">Open CRDs in Rancher ↗</a>
+      </section>
+      <template v-else-if="phase === 0 && info">
         <h3>Monitoring stack</h3>
         <div class="md-stackoptions">
           <button v-for="(item,k) in stacks" :key="k" type="button" :aria-pressed="form.stack === k" :disabled="!!busy" @click="select(k)">
@@ -137,7 +181,7 @@ onBeforeUnmount(()=>{ controller.abort(); dialog.value?.close(); });
           <p>Only stable versions compatible with Kubernetes {{ info.version }} are offered.</p>
         </div>
       </template>
-      <template v-if="phase === 1">
+      <template v-else-if="phase === 1">
         <div class="md-wizpair">
           <label>Namespace<input v-model.trim="form.namespace" maxlength="63" :disabled="!!busy" autocomplete="off"></label>
           <label>Chart version
@@ -170,7 +214,7 @@ onBeforeUnmount(()=>{ controller.abort(); dialog.value?.close(); });
           <div class="md-context">Use trusted values only. Reference existing Secrets instead of pasting credentials. Changing stacks clears these values.</div>
         </details>
       </template>
-      <template v-if="phase === 2">
+      <template v-else-if="phase === 2">
         <h3>Review installation</h3>
         <dl>
           <dt>Cluster</dt><dd>{{ cluster.name }} · {{ plan.kubernetes }}</dd>
@@ -183,7 +227,7 @@ onBeforeUnmount(()=>{ controller.abort(); dialog.value?.close(); });
         <details class="md-advanced"><summary>Helm values</summary><pre>{{ plan.yaml }}</pre></details>
         <div class="md-callout">This installs workloads, cluster-wide permissions and custom resource definitions. Volumes and definitions may remain after uninstall.</div>
       </template>
-      <template v-if="phase === 3">
+      <template v-else-if="phase === 3">
         <h3 class="md-progress" role="status"><i v-if="busy" class="md-spinner"></i>{{ error ? 'Installation not confirmed' : stage }}</h3>
         <p>{{ plan.stack.title }} · {{ plan.namespace }}/{{ plan.stack.release }}</p>
         <p v-if="operation">Operation · {{ operation }}</p>

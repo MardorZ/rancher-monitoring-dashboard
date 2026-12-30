@@ -10,7 +10,9 @@ module.exports=async({browser,html,vue,bundle,id,project,mock,service})=>{
   const repos=[repo('platform-charts','https://charts.example.org/')];
   const chart='kube-prometheus-stack',vm='victoria-metrics-k8s-stack';
   const writes=[],errors=[],unexpected=[];
-  let installed=false, useDefault=true, denied=false;
+  let installed=false, useDefault=true, denied=false, blocked=true;
+  const crdGroup='operator.victoriametrics.com';
+  const kinds=['vmclusters','vmsingles','vmrules','vmagents'];
   page.setDefaultTimeout(7500);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async r=>{
@@ -37,7 +39,12 @@ module.exports=async({browser,html,vue,bundle,id,project,mock,service})=>{
     }else if(req.method()==='GET'){
       if(path==='/version')return json({gitVersion:'v1.36.4+k3s1'});
       if(path==='/api/v1/services')return json({items:installed?[service('prometheus-server',9090,'observability')]:[]});
-      if(path.endsWith('/apps') || path.endsWith('/customresourcedefinitions') || path.endsWith('/deployments'))return json({items:[]});
+      if(path.endsWith('/customresourcedefinitions'))return json({items:blocked?kinds.map(k=>({metadata:{name:k+'.'+crdGroup}})):[]});
+      if(path==='/apis/'+crdGroup)return json({versions:[{version:'v1beta1'}]});
+      if(path==='/apis/'+crdGroup+'/v1beta1')return json({resources:kinds.map(name=>({name,namespaced:true}))});
+      if(path.startsWith('/apis/'+crdGroup+'/v1beta1/'))return json({kind:'PartialObjectMetadataList',items:
+        path.endsWith('/vmrules')?[{metadata:{namespace:'observability'}}]:null});
+      if(path.endsWith('/apps') || path.endsWith('/deployments'))return json({items:[]});
       if(path.endsWith('/namespaces'))return json({items:[{metadata:{name:'observability',uid:'ns'}}]});
       if(path.endsWith('/storageclasses'))return json({items:[sc('fast-block','driver.longhorn.io',useDefault),sc('shared','nfs.csi.k8s.io',false),sc('local-volumes','directpv-min-io',false)]});
       if(path===repoURL)return json({data:repos});
@@ -66,6 +73,20 @@ module.exports=async({browser,html,vue,bundle,id,project,mock,service})=>{
   const select=label=>dialog.getByLabel(label);
   const capture=file=>page.screenshot({path:project+'/dist/'+file+'.png',animations:'disabled'});
   await begin();
+  await dialog.getByText('1 resource in observability.',{exact:true}).waitFor();
+  assert.equal(await dialog.locator('.md-crdgroup > .md-crdrow').count(),2);
+  assert.match(await dialog.innerText(),/vmclusters\.operator\.victoriametrics\.com/);
+  assert.equal(await dialog.locator('.md-conflict a').getAttribute('href'),'/dashboard/c/c-7/explorer/apiextensions.k8s.io.customresourcedefinition');
+  await capture('conflict');
+  await dialog.locator('summary').click();
+  assert.equal(await dialog.locator('.md-crdlist code').count(),4);
+  assert.match(await dialog.locator('.md-crdlist').innerText(),/Related · 1 resource · observability/);
+  await page.setViewportSize({width:360,height:700});
+  assert.ok(await dialog.locator('.md-wizbody').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.equal(writes.length,0);
+  blocked=false;
+  await click('Retry checks');
+  await page.setViewportSize({width:1366,height:876});
   await dialog.locator('.md-stackoptions').waitFor();
   await capture('source');
   assert.equal(writes.length,0);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chartVersions, storageOptions, installConfig, stacks } from '../src/install-config.mjs';
 import { createInstaller, officialRepo, operationState, request } from '../src/installer.mjs';
+import { crdConflicts, usageSummary } from '../src/crd-conflicts.mjs';
 
 const cluster = {id:'c-example',name:'Example'};
 const storage = (name,driver,isDefault=false) => ({
@@ -66,7 +67,7 @@ function fixture() {
     const route=path.slice(prefix.length);
     if(body) calls.push([route,body]);
     if(route.endsWith('/services') || route.endsWith('/deployments'))return {items:[]};
-    if(route.endsWith('/apps'))return {items:state.conflict?[{spec:{chart:{metadata:{name:stacks.prom.chart}}}}]:[]};
+    if(route.endsWith('/apps'))return {items:state.conflict?[{metadata:{name:'stack',namespace:'ops'},spec:{chart:{metadata:{name:stacks.prom.chart}}}}]:[]};
     if(route.endsWith('/customresourcedefinitions'))return {items:state.crds};
     if(route.endsWith('/storageclasses'))return {items:state.storage};
     if(route.endsWith('/namespaces'))return body?{metadata:body.metadata}:{items:state.ns};
@@ -99,16 +100,67 @@ test('repository addition requires access and cannot replace an existing source'
 test('preflight refuses conflicting releases, CRDs and missing permissions before persistent writes',async()=>{
   const {api,state,writes}=fixture();
   state.conflict=true;
-  await assert.rejects(api.prepare(),/already installed/);
+  await assert.rejects(api.prepare(),/kube-prometheus-stack is already installed as ops\/stack/);
   state.conflict=false;
   state.crds=[{metadata:{name:'vmsingles.operator.victoriametrics.com'}}];
-  await assert.rejects(api.prepare(),/CRDs/);
+  await assert.rejects(api.prepare(),/CRDs already exist: vmsingles\.operator\.victoriametrics\.com/);
   state.crds=[];
   state.list=[repo];
   const info=await api.prepare();
   state.allowed=false;
   await assert.rejects(api.review(config,info.repos[0],release),/Missing permission/);
   assert.equal(writes().length,0);
+});
+const crd = (name,annotations) => ({metadata:{name,annotations}});
+test('only actual blockers activate group diagnostics, preserving Helm metadata when present',()=>{
+  const alert=crd('alertmanagers.monitoring.coreos.com');
+  const rule=crd('vmrules.operator.victoriametrics.com');
+  const prom=crd('prometheuses.monitoring.coreos.com',{'meta.helm.sh/release-name':'my-stack','meta.helm.sh/release-namespace':'platform'});
+  const vm=crd('vmclusters.operator.victoriametrics.com');
+  const other=crd('vmsingles.operator.victoriametrics.com.example');
+  assert.deepEqual(crdConflicts([alert,rule,other]),[]);
+  const [v,p]=crdConflicts([alert,rule,other,vm,prom]);
+  assert.deepEqual(v.rows.map(r=>r.name),[vm.metadata.name,rule.metadata.name]);
+  assert.equal(v.rows[0].namespace,undefined);
+  assert.deepEqual(p.rows.map(r=>r.blocking),[true,false]);
+  assert.equal(p.rows[0].release,'my-stack');
+  assert.equal(p.rows[0].namespace,'platform');
+});
+test('usage discovery counts each kind once and distinguishes resources, partial responses and denied access',async()=>{
+  const group='operator.victoriametrics.com';
+  const definitions=['vmsingles','vmclusters','vmrules','vmusers'].map(k=>crd(k+'.'+group));
+  const conflicts=crdConflicts(definitions);
+  const seen=[];
+  const lookup=async(path,{accept,body})=>{
+    assert.equal(body,undefined);
+    const root='/k8s/clusters/c-example/apis/'+group;
+    assert.ok(path.startsWith(root));
+    const route=path.slice(root.length);
+    if (!route) return {versions:[{version:'v1'},{version:'v1beta1'}]};
+    if (route==='/v1'||route==='/v1beta1') {
+      const names=route==='/v1'?['vmsingles','vmrules']:['vmsingles','vmclusters','vmusers'];
+      return {resources:names.map(name=>({name,namespaced:true}))};
+    }
+    assert.match(accept,/PartialObjectMetadataList/);
+    seen.push(route);
+    if(route.includes('vmclusters'))throw Object.assign(Error(),{status:403});
+    const result={kind:'PartialObjectMetadataList',items:null};
+    if(route.includes('vmrules'))result.items=['team-a','team-b','team-a'].map(namespace=>({metadata:{namespace}}));
+    if(route.includes('vmusers'))result.metadata={continue:'next'};
+    return result;
+  };
+  const api=createInstaller(cluster,undefined,lookup);
+  await api.usage(conflicts,new AbortController().signal);
+  assert.equal(seen.length,4);
+  assert.ok(seen.includes('/v1/vmsingles?limit=100'));
+  const rows=conflicts[0].rows;
+  assert.equal(rows[0].usage.problem,'Access denied');
+  assert.equal(rows[1].usage.count,0);
+  assert.match(usageSummary(rows),/incomplete for 2 of 4 CRDs.*3 resources in team-a, team-b/);
+  assert.match(usageSummary([rows[1]]),/No custom resources found/);
+  const failure=crdConflicts(definitions);
+  await createInstaller(cluster,undefined,async()=>{throw Error()}).usage(failure,new AbortController().signal);
+  assert.match(usageSummary(failure[0].rows),/incomplete for 4 of 4/);
 });
 test('recheck rejects changed chart, access, storage, namespace or values after review',async()=>{
   for(const change of ['chart','permission','storage','namespace','values']){

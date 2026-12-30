@@ -32,7 +32,7 @@ The catalog supports Linux on AMD64 and ARM64. Rancher Manager must support the 
 2. Enter this public image reference. Leave image pull secrets empty.
 
 ```text
-docker.io/mardorz/rancher-monitoring-dashboard:1.6.0
+docker.io/mardorz/rancher-monitoring-dashboard:1.6.1
 ```
 
 3. Select **Load**. When the repository is ready, reload Rancher and open **Extensions → Available → Monitoring Dashboard → Install**.
